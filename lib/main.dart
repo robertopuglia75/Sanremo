@@ -486,17 +486,12 @@ class _DatiEdizioneState extends State<_DatiEdizione>
   }
 
   @override
-  void didPushNext() => _ascolto.chiudi();
-
-  @override
   void didPop() => _ascolto.chiudi();
 
   void _sullaEdizione() => _allineaAscolto();
 
   bool get _paginaVisibile {
     if (!mounted) return false;
-    final route = ModalRoute.of(context);
-    if (route != null && !route.isCurrent) return false;
     final stato = WidgetsBinding.instance.lifecycleState;
     return stato == null || stato == AppLifecycleState.resumed;
   }

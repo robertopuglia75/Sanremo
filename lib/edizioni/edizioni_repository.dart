@@ -17,7 +17,8 @@ class EdizioniRepository {
 
   /// Select unico di [carica]. Ogni tabella legata all'edizione si aggiunge
   /// qui e in [EdizioneDati]: al cambio edizione si ricarica tutto il blocco.
-  static const blocco = 'anno, descrizione, corrente, partecipanti(*, voti(*))';
+  static const blocco =
+      'anno, descrizione, corrente, partecipanti(*, voti(*, utenti(nome)))';
 
   Future<List<Edizione>> elenco() async {
     final rows = await _client
@@ -73,11 +74,15 @@ class EdizioniRepository {
       final path =
           '$id/${DateTime.now().millisecondsSinceEpoch}.${_estensione(contentType)}';
       try {
-        await _client.storage.from(bucketFoto).uploadBinary(
-          path,
-          foto,
-          fileOptions: FileOptions(contentType: contentType ?? 'image/jpeg'),
-        );
+        await _client.storage
+            .from(bucketFoto)
+            .uploadBinary(
+              path,
+              foto,
+              fileOptions: FileOptions(
+                contentType: contentType ?? 'image/jpeg',
+              ),
+            );
         await _client
             .from('partecipanti')
             .update({'immagine_path': path})
@@ -111,11 +116,13 @@ class EdizioniRepository {
       precedente = path;
       path =
           '${partecipante.id}/${DateTime.now().millisecondsSinceEpoch}.${_estensione(contentType)}';
-      await _client.storage.from(bucketFoto).uploadBinary(
-        path,
-        foto,
-        fileOptions: FileOptions(contentType: contentType ?? 'image/jpeg'),
-      );
+      await _client.storage
+          .from(bucketFoto)
+          .uploadBinary(
+            path,
+            foto,
+            fileOptions: FileOptions(contentType: contentType ?? 'image/jpeg'),
+          );
     }
     try {
       await _client
@@ -158,20 +165,20 @@ class EdizioniRepository {
         .from('partecipanti')
         .select('id, ordine')
         .eq('anno', partecipante.anno);
-    final righe = [
-      for (final riga in restanti) Map<String, dynamic>.from(riga as Map),
-    ]..sort((a, b) {
-        final ordineA = (a['ordine'] as num?)?.toInt();
-        final ordineB = (b['ordine'] as num?)?.toInt();
-        if (ordineA == null && ordineB == null) {
-          return (a['id'] as num).compareTo(b['id'] as num);
-        }
-        if (ordineA == null) return 1;
-        if (ordineB == null) return -1;
-        final perOrdine = ordineA.compareTo(ordineB);
-        if (perOrdine != 0) return perOrdine;
-        return (a['id'] as num).compareTo(b['id'] as num);
-      });
+    final righe =
+        [for (final riga in restanti) Map<String, dynamic>.from(riga as Map)]
+          ..sort((a, b) {
+            final ordineA = (a['ordine'] as num?)?.toInt();
+            final ordineB = (b['ordine'] as num?)?.toInt();
+            if (ordineA == null && ordineB == null) {
+              return (a['id'] as num).compareTo(b['id'] as num);
+            }
+            if (ordineA == null) return 1;
+            if (ordineB == null) return -1;
+            final perOrdine = ordineA.compareTo(ordineB);
+            if (perOrdine != 0) return perOrdine;
+            return (a['id'] as num).compareTo(b['id'] as num);
+          });
     await riordina(partecipante.anno, [
       for (final riga in righe) (riga['id'] as num).toInt(),
     ]);
@@ -192,14 +199,17 @@ class EdizioniRepository {
           'utente_id': utenteId,
           'voto': valore,
         }, onConflict: 'partecipante_id,utente_id')
-        .select()
+        .select('id, partecipante_id, anno, utente_id, voto, utenti(nome)')
         .single();
     return Voto.fromMap(Map<String, dynamic>.from(row));
   }
 
   /// [idsInOrdine] è l'ordine di uscita, dal primo all'ultimo.
   Future<void> riordina(int anno, List<int> idsInOrdine) async {
-    await _client.from('partecipanti').update({'ordine': null}).eq('anno', anno);
+    await _client
+        .from('partecipanti')
+        .update({'ordine': null})
+        .eq('anno', anno);
     for (var i = 0; i < idsInOrdine.length; i++) {
       await _client
           .from('partecipanti')

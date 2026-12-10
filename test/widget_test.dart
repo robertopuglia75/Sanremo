@@ -616,6 +616,171 @@ void main() {
     expect(find.text('Volta 3'), findsOneWidget);
   });
 
+  testWidgets('sulla scheda le liste seguono i voti anche a pagina aperta', (
+    tester,
+  ) async {
+    var chiamate = 0;
+    void Function()? cambiamento;
+    final ascolto = AscoltoEdizione.manuale(
+      apri: (anno, onCambio, onCaduta) {
+        cambiamento = onCambio;
+        return Object();
+      },
+      chiudiCanale: (_) {},
+    );
+    Voto voto(int id, String utente, String nome, double valore) {
+      return Voto(
+        id: id,
+        partecipanteId: 2027,
+        anno: 2027,
+        utenteId: utente,
+        valore: valore,
+        nome: nome,
+      );
+    }
+
+    final primi = [
+      voto(1, 'm', 'Marco', 9.5),
+      voto(2, 'c', 'Chiara', 6),
+      voto(3, 'l', 'Lea', 5.5),
+    ];
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => EdizioneScope(
+          loadEdizioni: _dueEdizioni,
+          loadDati: (anno) async {
+            chiamate += 1;
+            return EdizioneDati(
+              edizione: Edizione(
+                anno: anno,
+                descrizione: 'Sanremo $anno',
+                corrente: anno == 2027,
+              ),
+              partecipanti: [
+                Partecipante(
+                  id: anno,
+                  anno: anno,
+                  nome: '883',
+                  titolo: 'Come mai',
+                  voti: chiamate == 1
+                      ? primi
+                      : [...primi, voto(4, 'n', 'Nino', 1)],
+                ),
+              ],
+            );
+          },
+          child: child ?? const SizedBox.shrink(),
+        ),
+        home: SanremoHomePage(ascolto: ascolto, loadUtenti: _roberto),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await tester.tap(find.text('Roberto'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('poster-2027')));
+    await tester.pumpAndSettle();
+
+    final titolo = find.byWidgetPredicate(
+      (widget) =>
+          widget is Text &&
+          widget.data == 'Come mai' &&
+          widget.style?.fontSize == 32,
+    );
+    expect(titolo, findsOneWidget);
+    expect(
+      tester.getTopLeft(titolo).dy,
+      lessThan(tester.getTopLeft(find.text('A chi piace')).dy),
+    );
+    expect(
+      tester.getTopLeft(find.text('Marco')).dy,
+      lessThan(tester.getTopLeft(find.text('Chiara')).dy),
+    );
+    expect(find.text('Nino'), findsNothing);
+    expect(find.text('Nessuno'), findsNothing);
+
+    final marco = tester.widget<Text>(find.text('Marco')).style!.color!;
+    final chiara = tester.widget<Text>(find.text('Chiara')).style!.color!;
+    final lea = tester.widget<Text>(find.text('Lea')).style!.color!;
+    expect(marco.computeLuminance(), lessThan(chiara.computeLuminance()));
+    expect(lea.computeLuminance(), greaterThan(0.4));
+
+    cambiamento!();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    expect(find.text('Nino'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Nino')).dy,
+      lessThan(tester.getTopLeft(find.text('Lea')).dy),
+    );
+    final nino = tester.widget<Text>(find.text('Nino')).style!.color!;
+    expect(nino.computeLuminance(), lessThan(lea.computeLuminance()));
+  });
+
+  testWidgets('una lista lunga scorre dentro al suo pannello', (tester) async {
+    tester.view.physicalSize = const Size(390, 560);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => EdizioneScope(
+          loadEdizioni: _dueEdizioni,
+          loadDati: (anno) async => EdizioneDati(
+            edizione: Edizione(
+              anno: anno,
+              descrizione: 'Sanremo $anno',
+              corrente: anno == 2027,
+            ),
+            partecipanti: [
+              Partecipante(
+                id: anno,
+                anno: anno,
+                nome: '883',
+                titolo: 'Come mai',
+                voti: [
+                  for (var i = 1; i <= 20; i++)
+                    Voto(
+                      id: i,
+                      partecipanteId: anno,
+                      anno: anno,
+                      utenteId: 'u$i',
+                      valore: 8,
+                      nome: 'Persona ${i.toString().padLeft(2, '0')}',
+                    ),
+                ],
+              ),
+            ],
+          ),
+          child: child ?? const SizedBox.shrink(),
+        ),
+        home: SanremoHomePage(
+          ascolto: AscoltoEdizione.silenzioso(),
+          loadUtenti: _roberto,
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await tester.tap(find.text('Roberto'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('poster-2027')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Persona 01'), findsOneWidget);
+    expect(find.text('Persona 20'), findsNothing);
+    expect(find.text('Nessuno'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('Persona 20'),
+      80,
+      scrollable: find.byType(Scrollable),
+    );
+    await tester.pump();
+    expect(find.text('Persona 20'), findsOneWidget);
+    expect(find.text('Nessuno'), findsOneWidget);
+  });
+
   testWidgets('l\'ascolto resta sull\'edizione e si riapre se cade', (
     tester,
   ) async {
@@ -888,6 +1053,69 @@ void main() {
     );
     expect(idVideoYoutube('https://youtu.be/ThGCZN1HPbE'), 'ThGCZN1HPbE');
     expect(idVideoYoutube(''), isNull);
+    expect(chiPiace(const []).isEmpty, isTrue);
+    final voti = [
+      const Voto(
+        id: 1,
+        partecipanteId: 1,
+        anno: 2027,
+        utenteId: 'c',
+        valore: 6,
+        nome: 'Chiara',
+      ),
+      const Voto(
+        id: 2,
+        partecipanteId: 1,
+        anno: 2027,
+        utenteId: 'm',
+        valore: 9.5,
+        nome: 'Marco',
+      ),
+      const Voto(
+        id: 3,
+        partecipanteId: 1,
+        anno: 2027,
+        utenteId: 'l',
+        valore: 5.5,
+        nome: 'Lea',
+      ),
+      const Voto(
+        id: 4,
+        partecipanteId: 1,
+        anno: 2027,
+        utenteId: 'n',
+        valore: 2,
+        nome: 'Nino',
+      ),
+      const Voto(
+        id: 5,
+        partecipanteId: 1,
+        anno: 2027,
+        utenteId: 'a',
+        valore: 2,
+        nome: 'Ada',
+      ),
+    ];
+    expect([for (final voto in chiPiace(voti)) voto.nome], ['Marco', 'Chiara']);
+    expect(
+      [for (final voto in chiNonPiace(voti)) voto.nome],
+      ['Ada', 'Nino', 'Lea'],
+    );
+    expect(intensitaPiace(10), 1);
+    expect(intensitaPiace(6), 0);
+    expect(intensitaPiace(9.5), greaterThan(intensitaPiace(6)));
+    expect(intensitaNonPiace(0), 1);
+    expect(intensitaNonPiace(5.5), 0);
+    expect(intensitaNonPiace(2), greaterThan(intensitaNonPiace(5.5)));
+    final rosso = coloreVoto(0);
+    final giallo = coloreVoto(5);
+    final verde = coloreVoto(10);
+    expect(rosso.r, greaterThan(0.9));
+    expect(rosso.g, lessThan(0.2));
+    expect(giallo.r, greaterThan(0.8));
+    expect(giallo.g, greaterThan(0.8));
+    expect(verde.g, greaterThan(verde.r));
+    expect(verde.g, greaterThan(0.7));
   });
 
   test('i voti arrivano dentro al partecipante', () {
@@ -903,10 +1131,28 @@ void main() {
           'anno': 2027,
           'utente_id': 'abc',
           'voto': '7.5',
+          'utenti': {'nome': 'Roberto'},
         },
       ],
     });
     expect(partecipante.votoDi('abc'), 7.5);
+    expect(partecipante.voti.single.nome, 'Roberto');
+    expect(
+      partecipante
+          .conVoto(
+            const Voto(
+              id: 2,
+              partecipanteId: 16,
+              anno: 2027,
+              utenteId: 'abc',
+              valore: 8,
+            ),
+          )
+          .voti
+          .single
+          .nome,
+      'Roberto',
+    );
     expect(partecipante.media, 7.5);
     expect(
       partecipante
@@ -964,7 +1210,7 @@ void main() {
     expect(find.byTooltip('Testo'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('poster-7')));
     await tester.pumpAndSettle();
-    expect(find.text('Il tuo voto'), findsOneWidget);
+    expect(find.text('A chi piace'), findsOneWidget);
     expect(find.byTooltip('Testo'), findsOneWidget);
     expect(find.byTooltip('Videoclip'), findsOneWidget);
 
@@ -974,13 +1220,13 @@ void main() {
 
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    expect(find.text('Il tuo voto'), findsOneWidget);
+    expect(find.text('A chi piace'), findsOneWidget);
     expect(find.text('Prima riga\n\nSeconda riga'), findsNothing);
 
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('poster-7')), findsOneWidget);
-    expect(find.text('Il tuo voto'), findsNothing);
+    expect(find.text('A chi piace'), findsNothing);
 
     await tester.tap(find.byTooltip('Open navigation menu'));
     await tester.pumpAndSettle();

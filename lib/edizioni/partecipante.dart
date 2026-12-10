@@ -38,6 +38,13 @@ class Partecipante {
     return somma / voti.length;
   }
 
+  String? _nomeDi(String utenteId) {
+    for (final voto in voti) {
+      if (voto.utenteId == utenteId) return voto.nome;
+    }
+    return null;
+  }
+
   /// Nome e cognome, come vanno letti sulla card.
   String get autore {
     final secondo = cognome?.trim();
@@ -74,7 +81,7 @@ class Partecipante {
       voti: [
         for (final esistente in voti)
           if (esistente.utenteId != voto.utenteId) esistente,
-        voto,
+        voto.nome == null ? voto.conNome(_nomeDi(voto.utenteId)) : voto,
       ],
     );
   }
@@ -92,18 +99,15 @@ class Partecipante {
       ordine: (map['ordine'] as num?)?.toInt(),
       immaginePath: map['immagine_path'] as String?,
       voti: [
-        for (final riga in righe) Voto.fromMap(Map<String, dynamic>.from(riga as Map)),
+        for (final riga in righe)
+          Voto.fromMap(Map<String, dynamic>.from(riga as Map)),
       ],
     );
   }
 }
 
 /// Sposta un cantante e riassegna l'ordine da 1 a N.
-List<Partecipante> spostaPartecipanti(
-  List<Partecipante> lista,
-  int da,
-  int a,
-) {
+List<Partecipante> spostaPartecipanti(List<Partecipante> lista, int da, int a) {
   if (da == a || da < 0 || a < 0 || da >= lista.length || a >= lista.length) {
     return lista;
   }
