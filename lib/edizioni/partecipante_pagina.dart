@@ -155,122 +155,125 @@ class _PartecipantePaginaState extends State<PartecipantePagina> {
         final url = path == null || path.isEmpty
             ? null
             : EdizioniRepository().urlFoto(path);
-        final altezza = MediaQuery.sizeOf(context).height;
+        final sotto = MediaQuery.viewPaddingOf(context).bottom;
         return Scaffold(
           backgroundColor: FotoSbiadita.crema,
-          body: Stack(
+          body: Column(
             children: [
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                height: altezza * 0.46,
-                child: FotoSbiadita(url: url),
+              Expanded(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    FotoSbiadita(url: url, inAlto: true),
+                    SafeArea(
+                      bottom: false,
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 520),
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    IconButton(
+                                      tooltip: 'Indietro',
+                                      onPressed: () =>
+                                          Navigator.of(context).pop(),
+                                      icon: const Icon(
+                                        Icons.arrow_back_rounded,
+                                      ),
+                                    ),
+                                    const Spacer(),
+                                    if (haTesto)
+                                      _IconaAzione(
+                                        icon: Icons.lyrics_outlined,
+                                        tooltip: 'Testo',
+                                        onPressed: () {
+                                          Navigator.of(context).push(
+                                            MaterialPageRoute<void>(
+                                              builder: (context) => TestoPagina(
+                                                partecipante: partecipante,
+                                              ),
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                    if (videoId != null) ...[
+                                      const SizedBox(width: 8),
+                                      _IconaAzione(
+                                        icon: Icons.smart_display_outlined,
+                                        tooltip: 'Videoclip',
+                                        onPressed: () {
+                                          Navigator.of(context).push(
+                                            MaterialPageRoute<void>(
+                                              builder: (context) => VideoPagina(
+                                                partecipante: partecipante,
+                                                videoId: videoId,
+                                                player: widget.player,
+                                              ),
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                                const Spacer(),
+                                const _RigaOro(),
+                                const SizedBox(height: 14),
+                                Text(
+                                  partecipante.titolo,
+                                  style: const TextStyle(
+                                    fontSize: 36,
+                                    fontWeight: FontWeight.w700,
+                                    height: 1.02,
+                                    color: Color(0xFF1B3A6B),
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  partecipante.autore,
+                                  style: const TextStyle(
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w600,
+                                    color: Color(0xFF8A7340),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              SafeArea(
+              Padding(
+                padding: EdgeInsets.fromLTRB(20, 0, 20, 16 + sotto),
                 child: Center(
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 520),
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Row(
-                            children: [
-                              IconButton(
-                                tooltip: 'Indietro',
-                                onPressed: () => Navigator.of(context).pop(),
-                                icon: const Icon(Icons.arrow_back_rounded),
-                              ),
-                              const Spacer(),
-                              if (haTesto)
-                                _IconaAzione(
-                                  icon: Icons.lyrics_outlined,
-                                  tooltip: 'Testo',
-                                  onPressed: () {
-                                    Navigator.of(context).push(
-                                      MaterialPageRoute<void>(
-                                        builder: (context) => TestoPagina(
-                                          partecipante: partecipante,
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                              if (videoId != null)
-                                _IconaAzione(
-                                  icon: Icons.smart_display_outlined,
-                                  tooltip: 'Videoclip',
-                                  onPressed: () {
-                                    Navigator.of(context).push(
-                                      MaterialPageRoute<void>(
-                                        builder: (context) => VideoPagina(
-                                          partecipante: partecipante,
-                                          videoId: videoId,
-                                          player: widget.player,
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          Expanded(
-                            child: Align(
-                              alignment: Alignment.topLeft,
-                              child: SingleChildScrollView(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    const _RigaOro(),
-                                    const SizedBox(height: 14),
-                                    Text(
-                                      partecipante.titolo,
-                                      style: const TextStyle(
-                                        fontSize: 36,
-                                        fontWeight: FontWeight.w700,
-                                        height: 1.02,
-                                        color: Color(0xFF1B3A6B),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Text(
-                                      partecipante.autore,
-                                      style: const TextStyle(
-                                        fontSize: 20,
-                                        fontWeight: FontWeight.w600,
-                                        color: Color(0xFF8A7340),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                          _SchedaVoto(
-                            valore: visibile,
-                            media: partecipante.media,
-                            quanti: partecipante.voti.length,
-                            attivo: attivo && !_occupato,
-                            onToccaNumero: attivo ? _scrivi : null,
-                            onTrascina: attivo
-                                ? (valore) => setState(() {
-                                    _trascina = true;
-                                    _bozza = valore;
-                                  })
-                                : null,
-                            onRilascia: attivo
-                                ? (valore) {
-                                    setState(() => _trascina = false);
-                                    _salva(valore);
-                                  }
-                                : null,
-                            onPasso: attivo ? _passo : null,
-                          ),
-                        ],
-                      ),
+                    child: _SchedaVoto(
+                      valore: visibile,
+                      media: partecipante.media,
+                      quanti: partecipante.voti.length,
+                      attivo: attivo && !_occupato,
+                      onToccaNumero: attivo ? _scrivi : null,
+                      onTrascina: attivo
+                          ? (valore) => setState(() {
+                              _trascina = true;
+                              _bozza = valore;
+                            })
+                          : null,
+                      onRilascia: attivo
+                          ? (valore) {
+                              setState(() => _trascina = false);
+                              _salva(valore);
+                            }
+                          : null,
+                      onPasso: attivo ? _passo : null,
                     ),
                   ),
                 ),
@@ -322,6 +325,10 @@ class _IconaAzione extends StatelessWidget {
       style: IconButton.styleFrom(
         backgroundColor: Colors.white,
         foregroundColor: const Color(0xFF1B3A6B),
+        fixedSize: const Size(56, 56),
+        iconSize: 30,
+        elevation: 3,
+        shadowColor: const Color(0x33101820),
       ),
     );
   }

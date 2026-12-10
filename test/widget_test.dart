@@ -628,6 +628,36 @@ void main() {
     expect(find.text('Apri'), findsOneWidget);
     expect(find.text('player ThGCZN1HPbE'), findsNothing);
   });
+
+  testWidgets('sul telefono il videoclip usa tutto il lato', (tester) async {
+    tester.view.physicalSize = const Size(844, 390);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    const partecipante = Partecipante(
+      id: 7,
+      anno: 2027,
+      nome: '883',
+      titolo: 'Come mai',
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: VideoPagina(
+          partecipante: partecipante,
+          videoId: 'ThGCZN1HPbE',
+          player: (id) => Text('player $id'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Come mai'), findsOneWidget);
+    expect(find.byTooltip('Indietro'), findsOneWidget);
+    final player = tester.getSize(find.byKey(const Key('video-player')));
+    expect(player.width, greaterThan(600));
+    expect(player.height, greaterThan(300));
+    expect(player.width / player.height, closeTo(16 / 9, 0.05));
+  });
 }
 
 class _ApreScheda extends StatefulWidget {

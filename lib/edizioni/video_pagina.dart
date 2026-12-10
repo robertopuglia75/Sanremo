@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'orientamento_schermo_mobile.dart'
+    if (dart.library.ui_web) 'orientamento_schermo_web.dart';
 import 'partecipante.dart';
 import 'player_video.dart';
 
-class VideoPagina extends StatelessWidget {
+class VideoPagina extends StatefulWidget {
   const VideoPagina({
     super.key,
     required this.partecipante,
@@ -16,12 +18,33 @@ class VideoPagina extends StatelessWidget {
   final String videoId;
   final Widget Function(String videoId)? player;
 
+  @override
+  State<VideoPagina> createState() => _VideoPaginaState();
+}
+
+class _VideoPaginaState extends State<VideoPagina> {
+  var _bloccato = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_bloccato || MediaQuery.sizeOf(context).shortestSide >= 600) return;
+    _bloccato = true;
+    bloccaOrizzontale();
+  }
+
+  @override
+  void dispose() {
+    if (_bloccato) sbloccaOrientamento();
+    super.dispose();
+  }
+
   Future<void> _apriSuYoutube(BuildContext context) async {
-    final indirizzo = partecipante.url?.trim();
+    final indirizzo = widget.partecipante.url?.trim();
     final uri = Uri.tryParse(
       indirizzo != null && indirizzo.isNotEmpty
           ? indirizzo
-          : 'https://www.youtube.com/watch?v=$videoId',
+          : 'https://www.youtube.com/watch?v=${widget.videoId}',
     );
     final aperto =
         uri != null &&
@@ -35,6 +58,20 @@ class VideoPagina extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final telefono = size.shortestSide < 600;
+    final player = KeyedSubtree(
+      key: const Key('video-player'),
+      child: widget.player?.call(widget.videoId) ?? playerVideo(widget.videoId),
+    );
+    if (telefono && size.width > size.height) {
+      return _Orizzontale(
+        titolo: widget.partecipante.titolo,
+        autore: widget.partecipante.autore,
+        player: player,
+        onApri: () => _apriSuYoutube(context),
+      );
+    }
     return Scaffold(
       backgroundColor: const Color(0xFF101820),
       appBar: AppBar(
@@ -46,7 +83,7 @@ class VideoPagina extends StatelessWidget {
           onPressed: () => Navigator.of(context).pop(),
           icon: const Icon(Icons.arrow_back_rounded),
         ),
-        title: Text(partecipante.titolo),
+        title: Text(widget.partecipante.titolo),
       ),
       body: Center(
         child: ConstrainedBox(
@@ -56,14 +93,11 @@ class VideoPagina extends StatelessWidget {
             children: [
               ClipRRect(
                 borderRadius: BorderRadius.circular(16),
-                child: AspectRatio(
-                  aspectRatio: 16 / 9,
-                  child: player?.call(videoId) ?? playerVideo(videoId),
-                ),
+                child: AspectRatio(aspectRatio: 16 / 9, child: player),
               ),
               const SizedBox(height: 18),
               Text(
-                partecipante.autore,
+                widget.partecipante.autore,
                 style: const TextStyle(
                   color: Color(0xFFE7D7A8),
                   fontSize: 16,
@@ -88,4 +122,104 @@ class VideoPagina extends StatelessWidget {
       ),
     );
   }
+}
+
+class _Orizzontale extends StatelessWidget {
+  const _Orizzontale({
+    required this.titolo,
+    required this.autore,
+    required this.player,
+    required this.onApri,
+  });
+
+  final String titolo;
+  final String autore;
+  final Widget player;
+  final VoidCallback onApri;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFF101820),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final lato = _rettangolo16a9(
+                constraints.maxWidth,
+                constraints.maxHeight,
+              );
+              return Center(
+                child: SizedBox(
+                  width: lato.width,
+                  height: lato.height,
+                  child: player,
+                ),
+              );
+            },
+          ),
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      IconButton(
+                        tooltip: 'Indietro',
+                        onPressed: () => Navigator.of(context).pop(),
+                        icon: const Icon(Icons.arrow_back_rounded),
+                        color: Colors.white,
+                      ),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          titolo,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Apri su YouTube',
+                        onPressed: onApri,
+                        icon: const Icon(Icons.open_in_new_rounded),
+                        color: const Color(0xFFE7D7A8),
+                      ),
+                    ],
+                  ),
+                  const Spacer(),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 12, bottom: 4),
+                      child: Text(
+                        autore,
+                        style: const TextStyle(
+                          color: Color(0xFFE7D7A8),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+Size _rettangolo16a9(double larghezza, double altezza) {
+  if (larghezza <= 0 || altezza <= 0) return Size.zero;
+  final perAltezza = altezza * 16 / 9;
+  if (perAltezza <= larghezza) return Size(perAltezza, altezza);
+  return Size(larghezza, larghezza * 9 / 16);
 }
