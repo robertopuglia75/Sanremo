@@ -629,8 +629,10 @@ void main() {
     expect(find.text('player ThGCZN1HPbE'), findsNothing);
   });
 
-  testWidgets('sul telefono il videoclip usa tutto il lato', (tester) async {
-    tester.view.physicalSize = const Size(844, 390);
+  testWidgets('il videoclip si gira solo se si preme Orizzontale', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(400, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -651,12 +653,21 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Come mai'), findsOneWidget);
-    expect(find.byTooltip('Indietro'), findsOneWidget);
+    expect(find.text('Orizzontale'), findsOneWidget);
+    expect(find.text('Apri su YouTube'), findsOneWidget);
+
+    await tester.tap(find.text('Orizzontale'));
+    await tester.pumpAndSettle();
+    expect(find.text('Apri su YouTube'), findsNothing);
+    expect(find.byTooltip('Verticale'), findsOneWidget);
     final player = tester.getSize(find.byKey(const Key('video-player')));
-    expect(player.width, greaterThan(600));
-    expect(player.height, greaterThan(300));
+    expect(player.width, greaterThan(player.height));
     expect(player.width / player.height, closeTo(16 / 9, 0.05));
+
+    await tester.tap(find.byTooltip('Verticale'));
+    await tester.pumpAndSettle();
+    expect(find.text('Orizzontale'), findsOneWidget);
+    expect(find.text('Apri su YouTube'), findsOneWidget);
   });
 }
 

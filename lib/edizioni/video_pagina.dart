@@ -23,20 +23,22 @@ class VideoPagina extends StatefulWidget {
 }
 
 class _VideoPaginaState extends State<VideoPagina> {
-  var _bloccato = false;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_bloccato || MediaQuery.sizeOf(context).shortestSide >= 600) return;
-    _bloccato = true;
-    bloccaOrizzontale();
-  }
+  var _orizzontale = false;
 
   @override
   void dispose() {
-    if (_bloccato) sbloccaOrientamento();
+    if (_orizzontale) sbloccaOrientamento();
     super.dispose();
+  }
+
+  void _cambiaOrientamento() {
+    final prossimo = !_orizzontale;
+    setState(() => _orizzontale = prossimo);
+    if (prossimo) {
+      bloccaOrizzontale();
+    } else {
+      sbloccaOrientamento();
+    }
   }
 
   Future<void> _apriSuYoutube(BuildContext context) async {
@@ -58,20 +60,11 @@ class _VideoPaginaState extends State<VideoPagina> {
 
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
-    final telefono = size.shortestSide < 600;
     final player = KeyedSubtree(
       key: const Key('video-player'),
       child: widget.player?.call(widget.videoId) ?? playerVideo(widget.videoId),
     );
-    if (telefono && size.width > size.height) {
-      return _Orizzontale(
-        titolo: widget.partecipante.titolo,
-        autore: widget.partecipante.autore,
-        player: player,
-        onApri: () => _apriSuYoutube(context),
-      );
-    }
+    if (_orizzontale) return _aTuttoSchermo(context, player);
     return Scaffold(
       backgroundColor: const Color(0xFF101820),
       appBar: AppBar(
@@ -107,13 +100,26 @@ class _VideoPaginaState extends State<VideoPagina> {
               const SizedBox(height: 8),
               Align(
                 alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  onPressed: () => _apriSuYoutube(context),
-                  icon: const Icon(Icons.open_in_new_rounded),
-                  label: const Text('Apri su YouTube'),
-                  style: TextButton.styleFrom(
-                    foregroundColor: const Color(0xFFE7D7A8),
-                  ),
+                child: Wrap(
+                  spacing: 4,
+                  children: [
+                    TextButton.icon(
+                      onPressed: () => _apriSuYoutube(context),
+                      icon: const Icon(Icons.open_in_new_rounded),
+                      label: const Text('Apri su YouTube'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: const Color(0xFFE7D7A8),
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: _cambiaOrientamento,
+                      icon: const Icon(Icons.stay_current_landscape),
+                      label: const Text('Orizzontale'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: const Color(0xFFE7D7A8),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -121,6 +127,19 @@ class _VideoPaginaState extends State<VideoPagina> {
         ),
       ),
     );
+  }
+
+  Widget _aTuttoSchermo(BuildContext context, Widget player) {
+    final size = MediaQuery.sizeOf(context);
+    final pagina = _Orizzontale(
+      titolo: widget.partecipante.titolo,
+      autore: widget.partecipante.autore,
+      player: player,
+      onApri: () => _apriSuYoutube(context),
+      onVerticale: _cambiaOrientamento,
+    );
+    if (size.width >= size.height) return pagina;
+    return RotatedBox(quarterTurns: 1, child: pagina);
   }
 }
 
@@ -130,12 +149,14 @@ class _Orizzontale extends StatelessWidget {
     required this.autore,
     required this.player,
     required this.onApri,
+    required this.onVerticale,
   });
 
   final String titolo;
   final String autore;
   final Widget player;
   final VoidCallback onApri;
+  final VoidCallback onVerticale;
 
   @override
   Widget build(BuildContext context) {
@@ -184,6 +205,12 @@ class _Orizzontale extends StatelessWidget {
                             fontWeight: FontWeight.w700,
                           ),
                         ),
+                      ),
+                      IconButton(
+                        tooltip: 'Verticale',
+                        onPressed: onVerticale,
+                        icon: const Icon(Icons.stay_current_portrait),
+                        color: Colors.white,
                       ),
                       IconButton(
                         tooltip: 'Apri su YouTube',
