@@ -4,6 +4,7 @@ import 'edizione.dart';
 import 'edizione_dati.dart';
 import 'edizioni_repository.dart';
 import 'partecipante.dart';
+import 'voto.dart';
 
 class EdizioneController extends ChangeNotifier {
   List<Edizione> edizioni = const [];
@@ -62,6 +63,22 @@ class EdizioneController extends ChangeNotifier {
     final attuali = dati;
     if (attuali == null) return;
     dati = EdizioneDati(edizione: attuali.edizione, partecipanti: partecipanti);
+    notifyListeners();
+  }
+
+  void impostaVoto(Voto voto) {
+    final attuali = dati;
+    if (attuali == null) return;
+    dati = EdizioneDati(
+      edizione: attuali.edizione,
+      partecipanti: [
+        for (final partecipante in attuali.partecipanti)
+          if (partecipante.id == voto.partecipanteId)
+            partecipante.conVoto(voto)
+          else
+            partecipante,
+      ],
+    );
     notifyListeners();
   }
 

@@ -13,6 +13,7 @@ import 'edizioni/edizione.dart';
 import 'edizioni/edizione_scope.dart';
 import 'edizioni/edizioni_repository.dart';
 import 'edizioni/partecipante.dart';
+import 'edizioni/partecipante_pagina.dart';
 import 'edizioni/partecipante_scheda.dart';
 import 'sessione_locale.dart';
 import 'utenti/utente.dart';
@@ -41,10 +42,7 @@ Future<({String url, String anonKey})> _loadSupabaseConfig() async {
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final config = await _loadSupabaseConfig();
-  await Supabase.initialize(
-    url: config.url,
-    publishableKey: config.anonKey,
-  );
+  await Supabase.initialize(url: config.url, publishableKey: config.anonKey);
   await CardSizeController.instance.load(notify: false);
   runApp(const SanremoApp());
 }
@@ -67,9 +65,8 @@ class SanremoApp extends StatelessWidget {
           surfaceTintColor: Colors.transparent,
         ),
       ),
-      builder: (context, child) => EdizioneScope(
-        child: child ?? const SizedBox.shrink(),
-      ),
+      builder: (context, child) =>
+          EdizioneScope(child: child ?? const SizedBox.shrink()),
       home: const SanremoHomePage(),
     );
   }
@@ -355,9 +352,7 @@ class _SessionePageState extends State<_SessionePage> {
 
   @override
   Widget build(BuildContext context) {
-    final imageUrl = _utente.immaginePath == null
-        ? null
-        : _repo.urlDi(_utente);
+    final imageUrl = _utente.immaginePath == null ? null : _repo.urlDi(_utente);
     return Scaffold(
       backgroundColor: Colors.white,
       drawer: _NavigationDrawer(onBack: _goBack),
@@ -380,22 +375,25 @@ class _SessionePageState extends State<_SessionePage> {
       ),
       body: _saving
           ? const Center(child: CircularProgressIndicator())
-          : _DatiEdizione(amministratore: _utente.amministratore),
+          : _DatiEdizione(
+              amministratore: _utente.amministratore,
+              utenteId: _utente.id,
+            ),
     );
   }
 }
 
 class _DatiEdizione extends StatefulWidget {
-  const _DatiEdizione({required this.amministratore});
+  const _DatiEdizione({required this.amministratore, required this.utenteId});
 
   final bool amministratore;
+  final String utenteId;
 
   @override
   State<_DatiEdizione> createState() => _DatiEdizioneState();
 }
 
-class _DatiEdizioneState extends State<_DatiEdizione>
-    with CardSizeSliderMixin {
+class _DatiEdizioneState extends State<_DatiEdizione> with CardSizeSliderMixin {
   @override
   void dispose() {
     disposeCardSizeSliderMixin();
@@ -404,6 +402,17 @@ class _DatiEdizioneState extends State<_DatiEdizione>
 
   bool _puoGestire(EdizioneController controller) {
     return widget.amministratore && !controller.soloLettura;
+  }
+
+  void _apri(Partecipante partecipante) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) => PartecipantePagina(
+          partecipanteId: partecipante.id,
+          utenteId: widget.utenteId,
+        ),
+      ),
+    );
   }
 
   Future<void> _aggiungi() async {
@@ -423,7 +432,9 @@ class _DatiEdizioneState extends State<_DatiEdizione>
         url: modifica.url,
         foto: modifica.foto,
         contentType: modifica.contentType,
-        idsPrima: [for (final partecipante in dati.partecipanti) partecipante.id],
+        idsPrima: [
+          for (final partecipante in dati.partecipanti) partecipante.id,
+        ],
       );
     } catch (_) {
       if (!mounted) return;
@@ -467,9 +478,7 @@ class _DatiEdizioneState extends State<_DatiEdizione>
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Elimina'),
-        content: Text(
-          'Eliminare ${partecipante.autore} da questa edizione?',
-        ),
+        content: Text('Eliminare ${partecipante.autore} da questa edizione?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -496,7 +505,9 @@ class _DatiEdizioneState extends State<_DatiEdizione>
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Non riesco a eliminare il partecipante.')),
+        const SnackBar(
+          content: Text('Non riesco a eliminare il partecipante.'),
+        ),
       );
     }
   }
@@ -558,45 +569,46 @@ class _DatiEdizioneState extends State<_DatiEdizione>
           const Center(child: Text('Nessun partecipante.'))
         else
           Positioned.fill(
-          child: ListenableBuilder(
-            listenable: CardSizeController.instance,
-            builder: (context, _) {
-              final contentWidth = GridFabBar.contentWidth(context);
-              final columns = CardSizeLayout.crossAxisCountForScale(
-                contentWidth,
-                CardSizeController.instance.scale,
-              );
-              final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
-              return SlidableAutoCloseBehavior(
-                child: GridView.builder(
-                  padding: EdgeInsets.fromLTRB(16, 8, 16, 96 + bottomInset),
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: columns,
-                    mainAxisSpacing: CardSizeLayout.spacing,
-                    crossAxisSpacing: CardSizeLayout.spacing,
-                    childAspectRatio: _PosterPartecipante.aspectRatio,
+            child: ListenableBuilder(
+              listenable: CardSizeController.instance,
+              builder: (context, _) {
+                final contentWidth = GridFabBar.contentWidth(context);
+                final columns = CardSizeLayout.crossAxisCountForScale(
+                  contentWidth,
+                  CardSizeController.instance.scale,
+                );
+                final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
+                return SlidableAutoCloseBehavior(
+                  child: GridView.builder(
+                    padding: EdgeInsets.fromLTRB(16, 8, 16, 96 + bottomInset),
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: columns,
+                      mainAxisSpacing: CardSizeLayout.spacing,
+                      crossAxisSpacing: CardSizeLayout.spacing,
+                      childAspectRatio: _PosterPartecipante.aspectRatio,
+                    ),
+                    itemCount: partecipanti.length,
+                    itemBuilder: (context, index) {
+                      final partecipante = partecipanti[index];
+                      final poster = _PosterPartecipante(
+                        partecipante: partecipante,
+                        onTap: () => _apri(partecipante),
+                      );
+                      if (!gestisce) return poster;
+                      return _CellaGestita(
+                        index: index,
+                        partecipante: partecipante,
+                        onModifica: () => _modifica(partecipante),
+                        onElimina: () => _elimina(partecipante),
+                        onSposta: (da, a) => _riordina(partecipanti, da, a),
+                        child: poster,
+                      );
+                    },
                   ),
-                  itemCount: partecipanti.length,
-                  itemBuilder: (context, index) {
-                    final partecipante = partecipanti[index];
-                    final poster = _PosterPartecipante(
-                      partecipante: partecipante,
-                    );
-                    if (!gestisce) return poster;
-                    return _CellaGestita(
-                      index: index,
-                      partecipante: partecipante,
-                      onModifica: () => _modifica(partecipante),
-                      onElimina: () => _elimina(partecipante),
-                      onSposta: (da, a) => _riordina(partecipanti, da, a),
-                      child: poster,
-                    );
-                  },
-                ),
-              );
-            },
+                );
+              },
+            ),
           ),
-        ),
         GridFabBar(
           sizeSliderOpen: sizeSliderOpen,
           onToggleSizeSlider: toggleCardSizeSlider,
@@ -726,9 +738,10 @@ class _AzioneSwipe extends StatelessWidget {
 }
 
 class _PosterPartecipante extends StatelessWidget {
-  const _PosterPartecipante({required this.partecipante});
+  const _PosterPartecipante({required this.partecipante, this.onTap});
 
   final Partecipante partecipante;
+  final VoidCallback? onTap;
 
   /// Larghezza / altezza, come una copertina.
   static const aspectRatio = 1 / 1.38;
@@ -739,12 +752,16 @@ class _PosterPartecipante extends StatelessWidget {
     final url = (path == null || path.isEmpty)
         ? null
         : EdizioniRepository().urlFoto(path);
-    return LayoutBuilder(
-      key: ValueKey('poster-${partecipante.id}'),
-      builder: (context, constraints) {
-        final scale = (constraints.maxWidth / 360).clamp(0.42, 1.2);
-        return _poster(url, scale);
-      },
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: LayoutBuilder(
+        key: ValueKey('poster-${partecipante.id}'),
+        builder: (context, constraints) {
+          final scale = (constraints.maxWidth / 360).clamp(0.42, 1.2);
+          return _poster(url, scale);
+        },
+      ),
     );
   }
 
@@ -906,13 +923,13 @@ class _EdizioniBlock extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       child: _ListaEdizioni(
-            edizioni: controller.edizioni,
-            selezionata: controller.selezionata?.anno,
-            onTap: (edizione) {
-              controller.carica(edizione);
-              Navigator.pop(context);
-            },
-          ),
+        edizioni: controller.edizioni,
+        selezionata: controller.selezionata?.anno,
+        onTap: (edizione) {
+          controller.carica(edizione);
+          Navigator.pop(context);
+        },
+      ),
     );
   }
 }
@@ -981,34 +998,31 @@ class _EdizioneTile extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(12),
-              border: selezionata
-                  ? Border.all(color: scheme.primary, width: 1.5)
-                  : null,
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    edizione.descrizione,
-                    style: TextStyle(
-                      color: colore,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: selezionata
+                ? Border.all(color: scheme.primary, width: 1.5)
+                : null,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  edizione.descrizione,
+                  style: TextStyle(color: colore, fontWeight: FontWeight.w600),
                 ),
-                Icon(
-                  corrente
-                      ? Icons.check_circle_rounded
-                      : Icons.visibility_outlined,
-                  color: corrente ? scheme.primary : scheme.onSurfaceVariant,
-                  size: 20,
-                ),
-              ],
-            ),
+              ),
+              Icon(
+                corrente
+                    ? Icons.check_circle_rounded
+                    : Icons.visibility_outlined,
+                color: corrente ? scheme.primary : scheme.onSurfaceVariant,
+                size: 20,
+              ),
+            ],
           ),
         ),
+      ),
     );
   }
 }
@@ -1526,7 +1540,11 @@ class _NuovoUtenteButton extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.person_add_alt_1, size: 56, color: theme.colorScheme.primary),
+            Icon(
+              Icons.person_add_alt_1,
+              size: 56,
+              color: theme.colorScheme.primary,
+            ),
             const SizedBox(height: 14),
             Text('Nuovo utente', style: theme.textTheme.titleMedium),
           ],

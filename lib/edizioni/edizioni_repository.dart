@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'edizione.dart';
 import 'edizione_dati.dart';
 import 'partecipante.dart';
+import 'voto.dart';
 
 class EdizioniRepository {
   EdizioniRepository([SupabaseClient? client])
@@ -16,7 +17,7 @@ class EdizioniRepository {
 
   /// Select unico di [carica]. Ogni tabella legata all'edizione si aggiunge
   /// qui e in [EdizioneDati]: al cambio edizione si ricarica tutto il blocco.
-  static const blocco = 'anno, descrizione, corrente, partecipanti(*)';
+  static const blocco = 'anno, descrizione, corrente, partecipanti(*, voti(*))';
 
   Future<List<Edizione>> elenco() async {
     final rows = await _client
@@ -174,6 +175,26 @@ class EdizioniRepository {
     await riordina(partecipante.anno, [
       for (final riga in righe) (riga['id'] as num).toInt(),
     ]);
+  }
+
+  /// Un solo voto per utente e partecipante: se c'è già, lo sostituisce.
+  Future<Voto> salvaVoto({
+    required int partecipanteId,
+    required int anno,
+    required String utenteId,
+    required double valore,
+  }) async {
+    final row = await _client
+        .from('voti')
+        .upsert({
+          'partecipante_id': partecipanteId,
+          'anno': anno,
+          'utente_id': utenteId,
+          'voto': valore,
+        }, onConflict: 'partecipante_id,utente_id')
+        .select()
+        .single();
+    return Voto.fromMap(Map<String, dynamic>.from(row));
   }
 
   /// [idsInOrdine] è l'ordine di uscita, dal primo all'ultimo.

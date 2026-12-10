@@ -1,3 +1,5 @@
+import 'voto.dart';
+
 class Partecipante {
   const Partecipante({
     required this.id,
@@ -9,6 +11,7 @@ class Partecipante {
     this.url,
     this.ordine,
     this.immaginePath,
+    this.voti = const [],
   });
 
   final int id;
@@ -20,6 +23,20 @@ class Partecipante {
   final String? url;
   final int? ordine;
   final String? immaginePath;
+  final List<Voto> voti;
+
+  double? votoDi(String utenteId) {
+    for (final voto in voti) {
+      if (voto.utenteId == utenteId) return voto.valore;
+    }
+    return null;
+  }
+
+  double? get media {
+    if (voti.isEmpty) return null;
+    final somma = voti.fold<double>(0, (totale, voto) => totale + voto.valore);
+    return somma / voti.length;
+  }
 
   /// Nome e cognome, come vanno letti sulla card.
   String get autore {
@@ -39,10 +56,31 @@ class Partecipante {
       url: url,
       ordine: valore,
       immaginePath: immaginePath,
+      voti: voti,
+    );
+  }
+
+  Partecipante conVoto(Voto voto) {
+    return Partecipante(
+      id: id,
+      anno: anno,
+      nome: nome,
+      cognome: cognome,
+      titolo: titolo,
+      testo: testo,
+      url: url,
+      ordine: ordine,
+      immaginePath: immaginePath,
+      voti: [
+        for (final esistente in voti)
+          if (esistente.utenteId != voto.utenteId) esistente,
+        voto,
+      ],
     );
   }
 
   factory Partecipante.fromMap(Map<String, dynamic> map) {
+    final righe = map['voti'] as List? ?? const [];
     return Partecipante(
       id: (map['id'] as num).toInt(),
       anno: (map['anno'] as num).toInt(),
@@ -53,6 +91,9 @@ class Partecipante {
       url: map['url'] as String?,
       ordine: (map['ordine'] as num?)?.toInt(),
       immaginePath: map['immagine_path'] as String?,
+      voti: [
+        for (final riga in righe) Voto.fromMap(Map<String, dynamic>.from(riga as Map)),
+      ],
     );
   }
 }
