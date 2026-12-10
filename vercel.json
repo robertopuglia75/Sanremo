@@ -1,0 +1,10 @@
+{
+  "buildCommand": "bash install-flutter.sh && ./flutter/bin/flutter pub get && ./flutter/bin/flutter build web --release --dart-define=SUPABASE_URL=$SUPABASE_URL --dart-define=SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY",
+  "outputDirectory": "build/web",
+  "rewrites": [
+    {
+      "source": "/((?!favicon\\.png|manifest\\.json|flutter_service_worker\\.js|version\\.json|assets/|icons/|canvaskit/).*)",
+      "destination": "/index.html"
+    }
+  ]
+}
