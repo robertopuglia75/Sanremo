@@ -20,6 +20,7 @@ class EdizioneController extends ChangeNotifier {
   bool get soloLettura => selezionata != null && !selezionata!.corrente;
 
   int _richiesta = 0;
+  int _aggiornamento = 0;
   bool _vuolePredefinita = false;
 
   void imposta(List<Edizione> elenco) {
@@ -80,6 +81,38 @@ class EdizioneController extends ChangeNotifier {
       ],
     );
     notifyListeners();
+  }
+
+  /// Rilegge il blocco già in pagina, senza spinner e senza svuotarlo.
+  /// `true` se i dati nuovi sono in pagina, `false` se la lettura fallisce,
+  /// `null` se non c'era niente da aggiornare.
+  Future<bool?> aggiorna() async {
+    final edizione = selezionata;
+    final leggi = leggiDati;
+    final richiesta = _richiesta;
+    if (edizione == null || leggi == null || caricamentoDati || dati == null) {
+      return null;
+    }
+    final token = ++_aggiornamento;
+    try {
+      final blocco = await leggi(edizione.anno);
+      if (!_ancoraValido(token, richiesta, edizione.anno)) return null;
+      if (blocco.edizione.anno != edizione.anno) return null;
+      dati = blocco;
+      selezionata = blocco.edizione;
+      erroreDati = null;
+      notifyListeners();
+      return true;
+    } catch (_) {
+      if (!_ancoraValido(token, richiesta, edizione.anno)) return null;
+      return false;
+    }
+  }
+
+  bool _ancoraValido(int token, int richiesta, int anno) {
+    return token == _aggiornamento &&
+        richiesta == _richiesta &&
+        selezionata?.anno == anno;
   }
 
   /// Sostituisce per intero i dati dell'edizione precedente.

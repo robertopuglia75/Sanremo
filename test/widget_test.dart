@@ -1,14 +1,17 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sanremo/card_size_controller.dart';
 import 'package:sanremo/card_size_layout.dart';
+import 'package:sanremo/edizioni/ascolto_edizione.dart';
 import 'package:sanremo/edizioni/edizione.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sanremo/edizioni/edizione_dati.dart';
 import 'package:sanremo/edizioni/edizione_scope.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
+import 'package:sanremo/edizioni/ordine_lista.dart';
 import 'package:sanremo/edizioni/partecipante.dart';
 import 'package:sanremo/edizioni/partecipante_pagina.dart';
 import 'package:sanremo/edizioni/video_pagina.dart';
@@ -53,11 +56,17 @@ Future<EdizioneDati> _datiVuoti(int anno) async => EdizioneDati(
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
+    OrdineListaController.instance.ripristina();
   });
 
   testWidgets('mostra la schermata di scelta', (tester) async {
     await tester.pumpWidget(
-      MaterialApp(home: SanremoHomePage(loadUtenti: _nessunUtente)),
+      MaterialApp(
+        home: SanremoHomePage(
+          ascolto: AscoltoEdizione.silenzioso(),
+          loadUtenti: _nessunUtente,
+        ),
+      ),
     );
     await tester.pump();
     expect(find.byType(SanremoHomePage), findsOneWidget);
@@ -71,7 +80,10 @@ void main() {
           loadDati: _datiVuoti,
           child: child ?? const SizedBox.shrink(),
         ),
-        home: SanremoHomePage(loadUtenti: _roberto),
+        home: SanremoHomePage(
+          ascolto: AscoltoEdizione.silenzioso(),
+          loadUtenti: _roberto,
+        ),
       ),
     );
     await tester.pump();
@@ -107,9 +119,22 @@ void main() {
     expect(find.text('In corso'), findsNothing);
     expect(find.byIcon(Icons.check_circle_rounded), findsOneWidget);
     expect(find.text('Sanremo 2026'), findsOneWidget);
+    final lista = find.byKey(const Key('edizioni-lista'));
+    expect(tester.getSize(lista).height, lessThan(80));
     expect(
-      tester.getSize(find.byKey(const Key('edizioni-lista'))).height,
-      lessThan(80),
+      tester.getRect(drawer).bottom - tester.getRect(lista).bottom,
+      lessThan(36),
+    );
+    expect(
+      tester.getRect(lista).top,
+      greaterThan(
+        tester
+                .getRect(
+                  find.descendant(of: drawer, matching: find.text('Grafici')),
+                )
+                .bottom +
+            24,
+      ),
     );
     expect(find.byIcon(Icons.visibility_outlined), findsOneWidget);
 
@@ -122,6 +147,53 @@ void main() {
     expect(find.text('In corso'), findsNothing);
     expect(find.byIcon(Icons.check_circle_rounded), findsOneWidget);
   });
+
+  testWidgets(
+    'votazioni e grafici stanno nel drawer e l\'annata apre le votazioni',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => EdizioneScope(
+            loadEdizioni: _dueEdizioni,
+            loadDati: (anno) async =>
+                _blocco(anno, anno == 2027 ? '883' : 'Ospite 2026'),
+            child: child ?? const SizedBox.shrink(),
+          ),
+          home: SanremoHomePage(
+            ascolto: AscoltoEdizione.silenzioso(),
+            loadUtenti: _roberto,
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      await tester.tap(find.text('Roberto'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Canzone 2027'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Open navigation menu'));
+      await tester.pumpAndSettle();
+      expect(find.text('Votazioni'), findsOneWidget);
+      expect(find.text('Grafici'), findsOneWidget);
+
+      await tester.tap(find.text('Grafici'));
+      await tester.pumpAndSettle();
+      expect(find.text('Canzone 2027'), findsNothing);
+      expect(find.text('Grafici'), findsOneWidget);
+      expect(find.text('Sanremo 2027'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Open navigation menu'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sanremo 2026'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Grafici'), findsNothing);
+      expect(find.text('Ospite 2026'), findsOneWidget);
+      expect(find.text('Canzone 2026'), findsOneWidget);
+      expect(find.byTooltip('Nuovo partecipante'), findsNothing);
+    },
+  );
 
   testWidgets('molte edizioni scorrono dentro al loro blocco', (tester) async {
     await tester.pumpWidget(
@@ -138,7 +210,10 @@ void main() {
           loadDati: _datiVuoti,
           child: child ?? const SizedBox.shrink(),
         ),
-        home: SanremoHomePage(loadUtenti: _roberto),
+        home: SanremoHomePage(
+          ascolto: AscoltoEdizione.silenzioso(),
+          loadUtenti: _roberto,
+        ),
       ),
     );
     await tester.pump();
@@ -178,7 +253,10 @@ void main() {
             },
             child: child ?? const SizedBox.shrink(),
           ),
-          home: SanremoHomePage(loadUtenti: _roberto),
+          home: SanremoHomePage(
+            ascolto: AscoltoEdizione.silenzioso(),
+            loadUtenti: _roberto,
+          ),
         ),
       );
       await tester.pump();
@@ -244,6 +322,60 @@ void main() {
     },
   );
 
+  test('aggiorna sostituisce il blocco senza svuotare la pagina', () async {
+    final controller = EdizioneController();
+    const edizione = Edizione(
+      anno: 2027,
+      descrizione: 'Sanremo 2027',
+      corrente: true,
+    );
+    controller.leggiDati = (anno) async => _blocco(anno, '883');
+    await controller.carica(edizione);
+    expect(controller.caricamentoDati, isFalse);
+
+    controller.leggiDati = (anno) async => _blocco(anno, 'Nuovo');
+    expect(await controller.aggiorna(), isTrue);
+    expect(controller.caricamentoDati, isFalse);
+    expect(controller.dati!.partecipanti.single.nome, 'Nuovo');
+
+    controller.leggiDati = (anno) async => throw StateError('rete');
+    expect(await controller.aggiorna(), isFalse);
+    expect(controller.dati!.partecipanti.single.nome, 'Nuovo');
+    expect(controller.erroreDati, isNull);
+    controller.dispose();
+  });
+
+  test(
+    'un aggiornamento vecchio non sostituisce l\'edizione appena caricata',
+    () async {
+      final controller = EdizioneController();
+      final attesa = Completer<EdizioneDati>();
+      const edizione2027 = Edizione(
+        anno: 2027,
+        descrizione: 'Sanremo 2027',
+        corrente: true,
+      );
+      const edizione2026 = Edizione(
+        anno: 2026,
+        descrizione: 'Sanremo 2026',
+        corrente: false,
+      );
+      controller.leggiDati = (anno) async => _blocco(anno, 'Prima');
+      await controller.carica(edizione2027);
+
+      controller.leggiDati = (anno) => attesa.future;
+      final aggiornamento = controller.aggiorna();
+      controller.leggiDati = (anno) async => _blocco(anno, 'Seconda');
+      await controller.carica(edizione2026);
+      attesa.complete(_blocco(2027, 'Vecchio'));
+      expect(await aggiornamento, isNull);
+
+      expect(controller.dati!.edizione.anno, 2026);
+      expect(controller.dati!.partecipanti.single.nome, 'Seconda');
+      controller.dispose();
+    },
+  );
+
   test('sul telefono lo slider va da una card a tre', () {
     const width = 360.0;
     expect(CardSizeLayout.maxColumns(width), 3);
@@ -263,7 +395,10 @@ void main() {
           loadDati: (anno) async => _blocco(anno, '883'),
           child: child ?? const SizedBox.shrink(),
         ),
-        home: SanremoHomePage(loadUtenti: _roberto),
+        home: SanremoHomePage(
+          ascolto: AscoltoEdizione.silenzioso(),
+          loadUtenti: _roberto,
+        ),
       ),
     );
     await tester.pump();
@@ -312,6 +447,210 @@ void main() {
     expect(identical(spostaPartecipanti(lista, 1, 1), lista), isTrue);
   });
 
+  test('la classifica mette in testa la media più alta', () {
+    final bianca = Partecipante(
+      id: 1,
+      anno: 2027,
+      nome: 'Bianca',
+      titolo: 'Zeta',
+      ordine: 2,
+      voti: const [
+        Voto(id: 1, partecipanteId: 1, anno: 2027, utenteId: '1', valore: 8),
+      ],
+    );
+    final aldo = Partecipante(
+      id: 2,
+      anno: 2027,
+      nome: 'Aldo',
+      titolo: 'Alba',
+      ordine: 1,
+      voti: const [
+        Voto(id: 2, partecipanteId: 2, anno: 2027, utenteId: '1', valore: 6),
+        Voto(id: 3, partecipanteId: 2, anno: 2027, utenteId: '2', valore: 4),
+      ],
+    );
+    final senza = Partecipante(
+      id: 3,
+      anno: 2027,
+      nome: 'Ciro',
+      titolo: 'Notte',
+    );
+    final pari = Partecipante(
+      id: 4,
+      anno: 2027,
+      nome: 'Dario',
+      titolo: 'Onda',
+      voti: const [
+        Voto(id: 4, partecipanteId: 4, anno: 2027, utenteId: '1', valore: 8),
+      ],
+    );
+    final tutti = [bianca, aldo, senza, pari];
+    final posti = posizioniClassifica(tutti);
+    expect(posti[1], 1);
+    expect(posti[4], 1);
+    expect(posti[2], 3);
+    expect(posti.containsKey(3), isFalse);
+
+    expect(
+      [for (final p in ordinaPartecipanti(tutti, OrdineLista.classifica)) p.id],
+      [1, 4, 2, 3],
+    );
+    expect(
+      [for (final p in ordinaPartecipanti(tutti, OrdineLista.artista)) p.nome],
+      ['Aldo', 'Bianca', 'Ciro', 'Dario'],
+    );
+    expect(
+      [
+        for (final p in ordinaPartecipanti(tutti, OrdineLista.canzone))
+          p.titolo,
+      ],
+      ['Alba', 'Notte', 'Onda', 'Zeta'],
+    );
+    expect(
+      [for (final p in ordinaPartecipanti(tutti, OrdineLista.uscita)) p.nome],
+      ['Aldo', 'Bianca', 'Ciro', 'Dario'],
+    );
+    expect(
+      [
+        for (final p in ordinaPartecipanti(
+          tutti,
+          OrdineLista.mio,
+          utenteId: '2',
+        ))
+          p.nome,
+      ],
+      ['Aldo', 'Bianca', 'Ciro', 'Dario'],
+    );
+  });
+
+  test('l\'ordine scelto resta salvato', () async {
+    await OrdineListaController.instance.seleziona(OrdineLista.canzone);
+    await OrdineListaController.instance.load(notify: false);
+    expect(OrdineListaController.instance.ordine, OrdineLista.canzone);
+  });
+
+  testWidgets('la card mostra media e voto, e l\'ordine si può cambiare', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => EdizioneScope(
+          loadEdizioni: _dueEdizioni,
+          loadDati: (anno) async => _blocco(anno, '883'),
+          child: child ?? const SizedBox.shrink(),
+        ),
+        home: SanremoHomePage(
+          ascolto: AscoltoEdizione.silenzioso(),
+          loadUtenti: _roberto,
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await tester.tap(find.text('Roberto'));
+    await tester.pumpAndSettle();
+
+    expect(find.byTooltip('Ordina'), findsOneWidget);
+    expect(find.text('Classifica'), findsNothing);
+    expect(find.text('—'), findsNWidgets(2));
+    expect(find.bySemanticsLabel('Posizione 1'), findsNothing);
+
+    await tester.tap(find.byTooltip('Ordina'));
+    await tester.pumpAndSettle();
+    expect(find.text('Classifica'), findsOneWidget);
+    expect(find.text('Artista'), findsOneWidget);
+    expect(find.text('Canzone'), findsOneWidget);
+    expect(find.text('Uscita'), findsOneWidget);
+    expect(find.text('Il mio voto'), findsOneWidget);
+
+    await tester.tap(find.text('Canzone'));
+    await tester.pumpAndSettle();
+    expect(OrdineListaController.instance.ordine, OrdineLista.canzone);
+  });
+
+  testWidgets('un cambiamento ricarica i voti una sola volta', (tester) async {
+    var chiamate = 0;
+    void Function()? cambiamento;
+    final ascolto = AscoltoEdizione.manuale(
+      apri: (anno, onCambio, onCaduta) {
+        cambiamento = onCambio;
+        return Object();
+      },
+      chiudiCanale: (_) {},
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => EdizioneScope(
+          loadEdizioni: _dueEdizioni,
+          loadDati: (anno) async {
+            chiamate += 1;
+            return _blocco(anno, 'Volta $chiamate');
+          },
+          child: child ?? const SizedBox.shrink(),
+        ),
+        home: SanremoHomePage(ascolto: ascolto, loadUtenti: _roberto),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await tester.tap(find.text('Roberto'));
+    await tester.pump();
+    await tester.pump();
+
+    expect(chiamate, 1);
+    expect(find.text('Volta 1'), findsOneWidget);
+    expect(find.byTooltip('Aggiorna'), findsOneWidget);
+    expect(cambiamento, isNotNull);
+
+    cambiamento!();
+    cambiamento!();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    expect(chiamate, 2);
+    expect(find.text('Volta 2'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Aggiorna'));
+    await tester.pump();
+    await tester.pump();
+    expect(chiamate, 3);
+    expect(find.text('Volta 3'), findsOneWidget);
+  });
+
+  testWidgets('l\'ascolto resta sull\'edizione e si riapre se cade', (
+    tester,
+  ) async {
+    final anni = <int>[];
+    var chiusure = 0;
+    void Function()? caduta;
+    final ascolto = AscoltoEdizione.manuale(
+      apri: (anno, onCambio, onCaduta) {
+        anni.add(anno);
+        caduta = onCaduta;
+        return anno;
+      },
+      chiudiCanale: (_) => chiusure++,
+    );
+
+    ascolto.ascolta(2027, () {});
+    ascolto.ascolta(2027, () {});
+    expect(anni, [2027]);
+    expect(chiusure, 0);
+
+    ascolto.ascolta(2026, () {});
+    expect(anni, [2027, 2026]);
+    expect(chiusure, 1);
+
+    caduta!();
+    await tester.pump(const Duration(seconds: 2));
+    expect(anni, [2027, 2026, 2026]);
+    expect(chiusure, 2);
+
+    ascolto.chiudi();
+    expect(chiusure, 3);
+    await tester.pump(const Duration(seconds: 2));
+    expect(anni, [2027, 2026, 2026]);
+  });
+
   testWidgets('solo l\'amministratore vede modifica ed elimina', (
     tester,
   ) async {
@@ -330,7 +669,10 @@ void main() {
           loadDati: (anno) async => _blocco(anno, '883'),
           child: child ?? const SizedBox.shrink(),
         ),
-        home: SanremoHomePage(loadUtenti: admin),
+        home: SanremoHomePage(
+          ascolto: AscoltoEdizione.silenzioso(),
+          loadUtenti: admin,
+        ),
       ),
     );
     await tester.pump();
@@ -375,6 +717,93 @@ void main() {
     );
   });
 
+  testWidgets(
+    'col mouse si trascina per riordinare quando l\'ordine è uscita',
+    (tester) async {
+      final dati = EdizioneDati(
+        edizione: const Edizione(
+          anno: 2027,
+          descrizione: 'Sanremo 2027',
+          corrente: true,
+        ),
+        partecipanti: const [
+          Partecipante(
+            id: 1,
+            anno: 2027,
+            nome: 'Primo',
+            titolo: 'Uno',
+            ordine: 1,
+          ),
+          Partecipante(
+            id: 2,
+            anno: 2027,
+            nome: 'Secondo',
+            titolo: 'Due',
+            ordine: 2,
+          ),
+        ],
+      );
+      var letture = 0;
+      final ricarica = Completer<EdizioneDati>();
+      Future<List<Utente>> admin() async => const [
+        Utente(
+          id: '1',
+          nome: 'Roberto',
+          immaginePath: null,
+          amministratore: true,
+        ),
+      ];
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => EdizioneScope(
+            loadEdizioni: _dueEdizioni,
+            loadDati: (anno) {
+              letture += 1;
+              if (letture == 1) return Future.value(dati);
+              return ricarica.future;
+            },
+            child: child ?? const SizedBox.shrink(),
+          ),
+          home: SanremoHomePage(
+            ascolto: AscoltoEdizione.silenzioso(),
+            loadUtenti: admin,
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      await tester.tap(find.text('Roberto'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Ordina'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Uscita').last);
+      await tester.pumpAndSettle();
+
+      expect(OrdineListaController.instance.ordine, OrdineLista.uscita);
+      final primo = tester.getCenter(find.byKey(const ValueKey('poster-1')));
+      final secondo = tester.getCenter(find.byKey(const ValueKey('poster-2')));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      await mouse.moveTo(primo);
+      await tester.pump();
+
+      await mouse.down(primo);
+      await mouse.moveBy(const Offset(4, 2));
+      await tester.pump();
+      expect(letture, 1);
+
+      await mouse.moveTo(secondo);
+      await tester.pump();
+      await mouse.up();
+      await tester.pump();
+      expect(letture, 2);
+      ricarica.complete(dati);
+      await tester.pump();
+      expect(find.text('Non riesco a salvare l\'ordine.'), findsOneWidget);
+      await mouse.removePointer();
+    },
+  );
+
   testWidgets('all\'avvio si entra con l\'utente ricordato', (tester) async {
     SharedPreferences.setMockInitialValues({SessioneLocale.chiave: '1'});
     final richieste = <int>[];
@@ -388,7 +817,10 @@ void main() {
           },
           child: child ?? const SizedBox.shrink(),
         ),
-        home: SanremoHomePage(loadUtenti: _roberto),
+        home: SanremoHomePage(
+          ascolto: AscoltoEdizione.silenzioso(),
+          loadUtenti: _roberto,
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -416,7 +848,10 @@ void main() {
           loadDati: (anno) async => _blocco(anno, '883'),
           child: child ?? const SizedBox.shrink(),
         ),
-        home: SanremoHomePage(loadUtenti: _roberto),
+        home: SanremoHomePage(
+          ascolto: AscoltoEdizione.silenzioso(),
+          loadUtenti: _roberto,
+        ),
       ),
     );
     await tester.pump();
@@ -515,7 +950,10 @@ void main() {
           ),
           child: child ?? const SizedBox.shrink(),
         ),
-        home: SanremoHomePage(loadUtenti: _roberto),
+        home: SanremoHomePage(
+          ascolto: AscoltoEdizione.silenzioso(),
+          loadUtenti: _roberto,
+        ),
       ),
     );
     await tester.pump();

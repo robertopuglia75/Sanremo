@@ -1,4 +1,5 @@
 import 'edizione.dart';
+import 'ordine_lista.dart';
 import 'partecipante.dart';
 
 /// Blocco di un'edizione. Ogni tabella nuova legata all'anno si aggiunge
@@ -15,21 +16,10 @@ class EdizioneDati {
     final partecipanti = [
       for (final riga in righe)
         Partecipante.fromMap(Map<String, dynamic>.from(riga as Map)),
-    ]..sort(_confronta);
+    ];
     return EdizioneDati(
       edizione: Edizione.fromMap(map),
-      partecipanti: partecipanti,
+      partecipanti: ordinaPartecipanti(partecipanti, OrdineLista.uscita),
     );
   }
-}
-
-int _confronta(Partecipante a, Partecipante b) {
-  final ordineA = a.ordine;
-  final ordineB = b.ordine;
-  if (ordineA == null && ordineB == null) return a.nome.compareTo(b.nome);
-  if (ordineA == null) return 1;
-  if (ordineB == null) return -1;
-  final perOrdine = ordineA.compareTo(ordineB);
-  if (perOrdine != 0) return perOrdine;
-  return a.nome.compareTo(b.nome);
 }

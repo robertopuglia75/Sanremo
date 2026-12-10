@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
@@ -9,10 +11,13 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'card_size_controller.dart';
 import 'card_size_layout.dart';
 import 'card_size_slider.dart';
+import 'edizioni/ascolto_edizione.dart';
 import 'edizioni/edizione.dart';
 import 'edizioni/edizione_scope.dart';
 import 'edizioni/edizioni_repository.dart';
+import 'edizioni/ordine_lista.dart';
 import 'edizioni/partecipante.dart';
+import 'edizioni/voto.dart';
 import 'edizioni/partecipante_pagina.dart';
 import 'edizioni/partecipante_scheda.dart';
 import 'sessione_locale.dart';
@@ -44,6 +49,7 @@ Future<void> main() async {
   final config = await _loadSupabaseConfig();
   await Supabase.initialize(url: config.url, publishableKey: config.anonKey);
   await CardSizeController.instance.load(notify: false);
+  await OrdineListaController.instance.load(notify: false);
   runApp(const SanremoApp());
 }
 
@@ -67,18 +73,24 @@ class SanremoApp extends StatelessWidget {
       ),
       builder: (context, child) =>
           EdizioneScope(child: child ?? const SizedBox.shrink()),
+      navigatorObservers: [_osservatoreRotte],
       home: const SanremoHomePage(),
     );
   }
 }
 
+final _osservatoreRotte = RouteObserver<ModalRoute<void>>();
+
 const _bannerAsset = 'assets/branding/banner_strip.png';
 const _headerHeight = 80.0;
 
 class SanremoHomePage extends StatefulWidget {
-  const SanremoHomePage({super.key, this.loadUtenti});
+  const SanremoHomePage({super.key, this.loadUtenti, this.ascolto});
 
   final Future<List<Utente>> Function()? loadUtenti;
+
+  /// Se manca, la lista ascolta i cambiamenti su Supabase.
+  final AscoltoEdizione? ascolto;
 
   @override
   State<SanremoHomePage> createState() => _SanremoHomePageState();
@@ -170,7 +182,8 @@ class _SanremoHomePageState extends State<SanremoHomePage> {
     EdizioneScope.maybeOf(context)?.apriPredefinita();
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (context) => _SessionePage(utente: utente),
+        builder: (context) =>
+            _SessionePage(utente: utente, ascolto: widget.ascolto),
       ),
     );
     if (mounted) await _reload();
@@ -228,19 +241,23 @@ class _SanremoHomePageState extends State<SanremoHomePage> {
 }
 
 class _SessionePage extends StatefulWidget {
-  const _SessionePage({required this.utente});
+  const _SessionePage({required this.utente, required this.ascolto});
 
   final Utente utente;
+  final AscoltoEdizione? ascolto;
 
   @override
   State<_SessionePage> createState() => _SessionePageState();
 }
+
+enum _Schermata { votazioni, grafici }
 
 class _SessionePageState extends State<_SessionePage> {
   UtentiRepository? _repository;
   final _picker = ImagePicker();
   late Utente _utente;
   bool _saving = false;
+  var _schermata = _Schermata.votazioni;
 
   UtentiRepository get _repo => _repository ??= UtentiRepository();
 
@@ -355,7 +372,12 @@ class _SessionePageState extends State<_SessionePage> {
     final imageUrl = _utente.immaginePath == null ? null : _repo.urlDi(_utente);
     return Scaffold(
       backgroundColor: Colors.white,
-      drawer: _NavigationDrawer(onBack: _goBack),
+      drawer: _NavigationDrawer(
+        onBack: _goBack,
+        schermata: _schermata,
+        onVotazioni: () => setState(() => _schermata = _Schermata.votazioni),
+        onGrafici: () => setState(() => _schermata = _Schermata.grafici),
+      ),
       endDrawer: _ProfileDrawer(
         name: _utente.nome,
         imageUrl: imageUrl,
@@ -375,29 +397,139 @@ class _SessionePageState extends State<_SessionePage> {
       ),
       body: _saving
           ? const Center(child: CircularProgressIndicator())
+          : _schermata == _Schermata.grafici
+          ? const _GraficiPagina()
           : _DatiEdizione(
               amministratore: _utente.amministratore,
               utenteId: _utente.id,
+              ascolto: widget.ascolto,
             ),
     );
   }
 }
 
 class _DatiEdizione extends StatefulWidget {
-  const _DatiEdizione({required this.amministratore, required this.utenteId});
+  const _DatiEdizione({
+    required this.amministratore,
+    required this.utenteId,
+    required this.ascolto,
+  });
 
   final bool amministratore;
   final String utenteId;
+  final AscoltoEdizione? ascolto;
 
   @override
   State<_DatiEdizione> createState() => _DatiEdizioneState();
 }
 
-class _DatiEdizioneState extends State<_DatiEdizione> with CardSizeSliderMixin {
+class _DatiEdizioneState extends State<_DatiEdizione>
+    with CardSizeSliderMixin, WidgetsBindingObserver, RouteAware {
+  static const _attesaCambiamento = Duration(milliseconds: 400);
+
+  late final AscoltoEdizione _ascolto =
+      widget.ascolto ?? AscoltoEdizione.supabase();
+  EdizioneController? _controller;
+  Timer? _attesa;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final prossimo = EdizioneScope.maybeOf(context);
+    if (!identical(prossimo, _controller)) {
+      _controller?.removeListener(_sullaEdizione);
+      _controller = prossimo;
+      _controller?.addListener(_sullaEdizione);
+    }
+    final route = ModalRoute.of(context);
+    if (route is ModalRoute<void>) {
+      _osservatoreRotte.subscribe(this, route);
+    }
+    _allineaAscolto();
+  }
+
   @override
   void dispose() {
+    _attesa?.cancel();
+    _ascolto.chiudi();
+    _controller?.removeListener(_sullaEdizione);
+    _osservatoreRotte.unsubscribe(this);
+    WidgetsBinding.instance.removeObserver(this);
     disposeCardSizeSliderMixin();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _allineaAscolto();
+      _controller?.aggiorna();
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      _ascolto.chiudi();
+    }
+  }
+
+  @override
+  void didPush() => _allineaAscolto();
+
+  @override
+  void didPopNext() {
+    _allineaAscolto();
+    _controller?.aggiorna();
+  }
+
+  @override
+  void didPushNext() => _ascolto.chiudi();
+
+  @override
+  void didPop() => _ascolto.chiudi();
+
+  void _sullaEdizione() => _allineaAscolto();
+
+  bool get _paginaVisibile {
+    if (!mounted) return false;
+    final route = ModalRoute.of(context);
+    if (route != null && !route.isCurrent) return false;
+    final stato = WidgetsBinding.instance.lifecycleState;
+    return stato == null || stato == AppLifecycleState.resumed;
+  }
+
+  void _allineaAscolto() {
+    if (!mounted || !_paginaVisibile) {
+      _ascolto.chiudi();
+      return;
+    }
+    final anno = _controller?.dati?.edizione.anno;
+    if (anno == null) {
+      _ascolto.chiudi();
+      return;
+    }
+    _ascolto.ascolta(anno, _programmaAggiornamento);
+  }
+
+  void _programmaAggiornamento() {
+    _attesa?.cancel();
+    _attesa = Timer(_attesaCambiamento, () {
+      if (!mounted || !_paginaVisibile) return;
+      _controller?.aggiorna();
+    });
+  }
+
+  Future<void> _aggiornaOra() async {
+    final controller = EdizioneScope.maybeOf(context);
+    if (controller == null) return;
+    final ok = await controller.aggiorna();
+    if (!mounted || ok != false) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Non riesco ad aggiornare.')));
   }
 
   bool _puoGestire(EdizioneController controller) {
@@ -565,149 +697,466 @@ class _DatiEdizioneState extends State<_DatiEdizione> with CardSizeSliderMixin {
     final gestisce = _puoGestire(controller);
     return Stack(
       children: [
-        if (partecipanti.isEmpty)
-          const Center(child: Text('Nessun partecipante.'))
-        else
-          Positioned.fill(
-            child: ListenableBuilder(
-              listenable: CardSizeController.instance,
-              builder: (context, _) {
-                final contentWidth = GridFabBar.contentWidth(context);
-                final columns = CardSizeLayout.crossAxisCountForScale(
-                  contentWidth,
-                  CardSizeController.instance.scale,
-                );
-                final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
-                return SlidableAutoCloseBehavior(
-                  child: GridView.builder(
-                    padding: EdgeInsets.fromLTRB(16, 8, 16, 96 + bottomInset),
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: columns,
-                      mainAxisSpacing: CardSizeLayout.spacing,
-                      crossAxisSpacing: CardSizeLayout.spacing,
-                      childAspectRatio: _PosterPartecipante.aspectRatio,
-                    ),
-                    itemCount: partecipanti.length,
-                    itemBuilder: (context, index) {
-                      final partecipante = partecipanti[index];
-                      final poster = _PosterPartecipante(
-                        partecipante: partecipante,
-                        onTap: () => _apri(partecipante),
-                      );
-                      if (!gestisce) return poster;
-                      return _CellaGestita(
-                        index: index,
-                        partecipante: partecipante,
-                        onModifica: () => _modifica(partecipante),
-                        onElimina: () => _elimina(partecipante),
-                        onSposta: (da, a) => _riordina(partecipanti, da, a),
-                        child: poster,
-                      );
-                    },
-                  ),
-                );
-              },
-            ),
+        Positioned.fill(
+          child: ListenableBuilder(
+            listenable: Listenable.merge([
+              CardSizeController.instance,
+              OrdineListaController.instance,
+            ]),
+            builder: (context, _) {
+              final ordine = OrdineListaController.instance.ordine;
+              final mostrati = ordinaPartecipanti(
+                partecipanti,
+                ordine,
+                utenteId: widget.utenteId,
+              );
+              final posizioni = posizioniClassifica(partecipanti);
+              if (mostrati.isEmpty) {
+                return const Center(child: Text('Nessun partecipante.'));
+              }
+              return _griglia(
+                mostrati,
+                posizioni,
+                gestisce: gestisce,
+                puoSpostare: ordine == OrdineLista.uscita,
+              );
+            },
           ),
+        ),
         GridFabBar(
           sizeSliderOpen: sizeSliderOpen,
           onToggleSizeSlider: toggleCardSizeSlider,
           onSliderInteraction: bumpCardSizeSliderAutoClose,
+          onAggiorna: _aggiornaOra,
           onAggiungi: gestisce ? _aggiungi : null,
         ),
       ],
     );
   }
+
+  Widget _griglia(
+    List<Partecipante> mostrati,
+    Map<int, int> posizioni, {
+    required bool gestisce,
+    required bool puoSpostare,
+  }) {
+    return ListenableBuilder(
+      listenable: CardSizeController.instance,
+      builder: (context, _) {
+        final contentWidth = GridFabBar.contentWidth(context);
+        final columns = CardSizeLayout.crossAxisCountForScale(
+          contentWidth,
+          CardSizeController.instance.scale,
+        );
+        final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
+        return SlidableAutoCloseBehavior(
+          child: GridView.builder(
+            padding: EdgeInsets.fromLTRB(20, 18, 40, 96 + bottomInset),
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: columns,
+              mainAxisSpacing: CardSizeLayout.spacing,
+              crossAxisSpacing: CardSizeLayout.spacing,
+              childAspectRatio: _PosterPartecipante.aspectRatio,
+            ),
+            itemCount: mostrati.length,
+            itemBuilder: (context, index) {
+              final partecipante = mostrati[index];
+              final poster = _PosterPartecipante(
+                partecipante: partecipante,
+                onTap: () => _apri(partecipante),
+              );
+              final scheda = gestisce
+                  ? _CellaGestita(
+                      index: index,
+                      partecipante: partecipante,
+                      trascina: puoSpostare,
+                      onModifica: () => _modifica(partecipante),
+                      onElimina: () => _elimina(partecipante),
+                      onSposta: (da, a) => _riordina(mostrati, da, a),
+                      child: poster,
+                    )
+                  : poster;
+              return _SegniClassifica(
+                posizione: posizioni[partecipante.id],
+                media: partecipante.media,
+                mio: partecipante.votoDi(widget.utenteId),
+                child: scheda,
+              );
+            },
+          ),
+        );
+      },
+    );
+  }
 }
 
-class _CellaGestita extends StatelessWidget {
+class _SegniClassifica extends StatelessWidget {
+  const _SegniClassifica({
+    required this.posizione,
+    required this.media,
+    required this.mio,
+    required this.child,
+  });
+
+  final int? posizione;
+  final double? media;
+  final double? mio;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final scala = (constraints.maxWidth / 200).clamp(0.7, 1.2);
+        final sponLato = 6.0 * scala;
+        final sponAlto = 10.0 * scala;
+        final latoMedia = 46.0 * scala;
+        final latoMio = 32.0 * scala;
+        final sfioro = 3.0 * scala;
+        return Stack(
+          fit: StackFit.expand,
+          clipBehavior: Clip.none,
+          children: [
+            child,
+            if (posizione != null)
+              Positioned(
+                right: -22 * scala,
+                bottom: -12 * scala,
+                child: IgnorePointer(child: _StellaPosto(posizione!, scala)),
+              ),
+            Positioned(
+              right: -sponLato,
+              top: -sponAlto,
+              child: IgnorePointer(
+                child: SizedBox(
+                  width: latoMedia,
+                  height: latoMedia + latoMio - sfioro,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      _TondoVoto(
+                        valore: media,
+                        lato: latoMedia,
+                        font: 32 * scala,
+                        bordo: const Color(0xFF1F8A4C),
+                        testo: const Color(0xFF1F8A4C),
+                        etichetta: media == null
+                            ? 'Media non disponibile'
+                            : 'Media ${formatoVoto(media!)}',
+                      ),
+                      Positioned(
+                        top: latoMedia - sfioro,
+                        right: -8 * scala,
+                        child: _TondoVoto(
+                          valore: mio,
+                          lato: latoMio,
+                          font: 15 * scala,
+                          bordo: const Color(0xFFE4C36A),
+                          testo: const Color(0xFF1B3A6B),
+                          etichetta: mio == null
+                              ? 'Il tuo voto non c\'è'
+                              : 'Il tuo voto ${formatoVoto(mio!)}',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _StellaPosto extends StatelessWidget {
+  const _StellaPosto(this.posizione, this.scala);
+
+  final int posizione;
+  final double scala;
+
+  @override
+  Widget build(BuildContext context) {
+    final lato = 66.0 * scala;
+    return Semantics(
+      label: 'Posizione $posizione',
+      child: SizedBox(
+        width: lato,
+        height: lato,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Icon(
+              Icons.star_rounded,
+              size: lato,
+              color: const Color(0xFFE4C36A),
+              shadows: const [
+                Shadow(
+                  color: Color(0x66000000),
+                  blurRadius: 10,
+                  offset: Offset(0, 3),
+                ),
+              ],
+            ),
+            SizedBox(
+              width: lato * 0.34,
+              height: lato * 0.30,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  '$posizione',
+                  style: TextStyle(
+                    color: const Color(0xFF1B3A6B),
+                    fontWeight: FontWeight.w800,
+                    fontSize: lato * 0.30,
+                    height: 1,
+                    letterSpacing: -0.4,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TondoVoto extends StatelessWidget {
+  const _TondoVoto({
+    required this.valore,
+    required this.lato,
+    required this.font,
+    required this.bordo,
+    required this.testo,
+    required this.etichetta,
+  });
+
+  final double? valore;
+  final double lato;
+  final double font;
+  final Color bordo;
+  final Color testo;
+  final String etichetta;
+
+  @override
+  Widget build(BuildContext context) {
+    final vuoto = valore == null;
+    return Semantics(
+      label: etichetta,
+      child: Container(
+        width: lato,
+        height: lato,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: Colors.white,
+          border: Border.all(
+            color: vuoto ? const Color(0xFFD5D8DE) : bordo,
+            width: 3,
+          ),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x40101820),
+              blurRadius: 10,
+              offset: Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: lato * 0.08),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              vuoto ? '—' : formatoVoto(valore!),
+              style: TextStyle(
+                color: vuoto ? const Color(0xFFC5CAD3) : testo,
+                fontWeight: FontWeight.w800,
+                fontSize: font,
+                height: 1,
+                letterSpacing: -0.6,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Col dito si tiene premuto. Col mouse quella pressione non parte:
+/// Flutter la annulla se il puntatore si sposta di un pixel, e lo swipe
+/// di Modifica se lo prende prima. Sopra la card il mouse trascina subito.
+class _TrascinabileMouse extends Draggable<int> {
+  const _TrascinabileMouse({
+    required super.child,
+    required super.feedback,
+    super.data,
+    super.childWhenDragging,
+    super.dragAnchorStrategy,
+  });
+
+  @override
+  MultiDragGestureRecognizer createRecognizer(
+    GestureMultiDragStartCallback onStart,
+  ) {
+    return _RiconoscitoreMouse()..onStart = onStart;
+  }
+}
+
+class _RiconoscitoreMouse extends ImmediateMultiDragGestureRecognizer {
+  @override
+  MultiDragPointerState createNewPointerState(PointerDownEvent event) {
+    return _PuntatoreMouse(event.position, event.kind, gestureSettings);
+  }
+
+  @override
+  String get debugDescription => 'trascina con il mouse';
+}
+
+class _PuntatoreMouse extends MultiDragPointerState {
+  _PuntatoreMouse(super.initialPosition, super.kind, super.gestureSettings);
+
+  static const _soglia = 8.0;
+
+  @override
+  void checkForResolutionAfterMove() {
+    if (pendingDelta!.distance > _soglia) {
+      resolve(GestureDisposition.accepted);
+    }
+  }
+
+  @override
+  void accepted(GestureMultiDragStartCallback starter) {
+    starter(initialPosition);
+  }
+}
+
+class _CellaGestita extends StatefulWidget {
   const _CellaGestita({
     required this.index,
     required this.partecipante,
     required this.onModifica,
     required this.onElimina,
+    required this.trascina,
     required this.onSposta,
     required this.child,
   });
 
   final int index;
   final Partecipante partecipante;
+  final bool trascina;
   final VoidCallback onModifica;
   final VoidCallback onElimina;
   final void Function(int da, int a) onSposta;
   final Widget child;
 
   @override
+  State<_CellaGestita> createState() => _CellaGestitaState();
+}
+
+class _CellaGestitaState extends State<_CellaGestita> {
+  var _mouse = false;
+
+  void _entra(PointerEnterEvent _) {
+    if (!_mouse) setState(() => _mouse = true);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return DragTarget<int>(
-      onWillAcceptWithDetails: (details) => details.data != index,
-      onAcceptWithDetails: (details) => onSposta(details.data, index),
-      builder: (context, candidate, rejected) {
-        return LongPressDraggable<int>(
-          data: index,
-          dragAnchorStrategy: pointerDragAnchorStrategy,
-          feedback: Material(
-            color: Colors.transparent,
-            child: SizedBox(
-              width: 160,
-              height: 160 / _PosterPartecipante.aspectRatio,
-              child: _PosterPartecipante(partecipante: partecipante),
-            ),
-          ),
-          childWhenDragging: DecoratedBox(
-            decoration: BoxDecoration(
-              color: const Color(0x141B3A6B),
-              borderRadius: BorderRadius.circular(28),
-            ),
-          ),
-          child: DecoratedBox(
+    final scheda = _schedaSlidable(enabled: !(_mouse && widget.trascina));
+    if (!widget.trascina) return scheda;
+    return MouseRegion(
+      onEnter: _entra,
+      child: DragTarget<int>(
+        onWillAcceptWithDetails: (details) => details.data != widget.index,
+        onAcceptWithDetails: (details) =>
+            widget.onSposta(details.data, widget.index),
+        builder: (context, candidate, rejected) {
+          final contenuto = DecoratedBox(
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(28),
               border: candidate.isEmpty
                   ? null
                   : Border.all(color: const Color(0xFFE4C36A), width: 3),
             ),
-            child: ClipRRect(
+            child: scheda,
+          );
+          final feedback = Material(
+            color: Colors.transparent,
+            child: SizedBox(
+              width: 160,
+              height: 160 / _PosterPartecipante.aspectRatio,
+              child: _PosterPartecipante(partecipante: widget.partecipante),
+            ),
+          );
+          final vuoto = DecoratedBox(
+            decoration: BoxDecoration(
+              color: const Color(0x141B3A6B),
               borderRadius: BorderRadius.circular(28),
-              child: Slidable(
-                key: ValueKey('slidable-${partecipante.id}'),
-                groupTag: 'partecipanti',
-                startActionPane: ActionPane(
-                  motion: const BehindMotion(),
-                  extentRatio: 0.46,
-                  children: [
-                    CustomSlidableAction(
-                      onPressed: (_) => onModifica(),
-                      backgroundColor: const Color(0xFFF5C400),
-                      foregroundColor: const Color(0xFF1B3A6B),
-                      child: const _AzioneSwipe(
-                        icon: Icons.edit_outlined,
-                        label: 'Modifica',
-                      ),
-                    ),
-                  ],
-                ),
-                endActionPane: ActionPane(
-                  motion: const BehindMotion(),
-                  extentRatio: 0.46,
-                  children: [
-                    CustomSlidableAction(
-                      onPressed: (_) => onElimina(),
-                      backgroundColor: const Color(0xFFD32F2F),
-                      foregroundColor: Colors.white,
-                      child: const _AzioneSwipe(
-                        icon: Icons.delete_outline,
-                        label: 'Elimina',
-                      ),
-                    ),
-                  ],
-                ),
-                child: child,
+            ),
+          );
+          if (_mouse) {
+            return _TrascinabileMouse(
+              data: widget.index,
+              dragAnchorStrategy: pointerDragAnchorStrategy,
+              feedback: feedback,
+              childWhenDragging: vuoto,
+              child: contenuto,
+            );
+          }
+          return LongPressDraggable<int>(
+            data: widget.index,
+            dragAnchorStrategy: pointerDragAnchorStrategy,
+            feedback: feedback,
+            childWhenDragging: vuoto,
+            child: contenuto,
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _schedaSlidable({required bool enabled}) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(28),
+      child: Slidable(
+        key: ValueKey('slidable-${widget.partecipante.id}'),
+        enabled: enabled,
+        groupTag: 'partecipanti',
+        startActionPane: ActionPane(
+          motion: const BehindMotion(),
+          extentRatio: 0.46,
+          children: [
+            CustomSlidableAction(
+              onPressed: (_) => widget.onModifica(),
+              backgroundColor: const Color(0xFFF5C400),
+              foregroundColor: const Color(0xFF1B3A6B),
+              child: const _AzioneSwipe(
+                icon: Icons.edit_outlined,
+                label: 'Modifica',
               ),
             ),
-          ),
-        );
-      },
+          ],
+        ),
+        endActionPane: ActionPane(
+          motion: const BehindMotion(),
+          extentRatio: 0.46,
+          children: [
+            CustomSlidableAction(
+              onPressed: (_) => widget.onElimina(),
+              backgroundColor: const Color(0xFFD32F2F),
+              foregroundColor: Colors.white,
+              child: const _AzioneSwipe(
+                icon: Icons.delete_outline,
+                label: 'Elimina',
+              ),
+            ),
+          ],
+        ),
+        child: widget.child,
+      ),
     );
   }
 }
@@ -863,10 +1312,52 @@ class _PosterPartecipante extends StatelessWidget {
   }
 }
 
+class _GraficiPagina extends StatelessWidget {
+  const _GraficiPagina();
+
+  @override
+  Widget build(BuildContext context) {
+    final descrizione =
+        EdizioneScope.maybeOf(context)?.selezionata?.descrizione ?? '';
+    final theme = Theme.of(context);
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(
+            Icons.bar_chart_rounded,
+            size: 48,
+            color: Color(0xFF1B3A6B),
+          ),
+          const SizedBox(height: 12),
+          Text('Grafici', style: theme.textTheme.headlineSmall),
+          if (descrizione.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              descrizione,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class _NavigationDrawer extends StatelessWidget {
-  const _NavigationDrawer({required this.onBack});
+  const _NavigationDrawer({
+    required this.onBack,
+    required this.schermata,
+    required this.onVotazioni,
+    required this.onGrafici,
+  });
 
   final VoidCallback onBack;
+  final _Schermata schermata;
+  final VoidCallback onVotazioni;
+  final VoidCallback onGrafici;
 
   @override
   Widget build(BuildContext context) {
@@ -877,21 +1368,45 @@ class _NavigationDrawer extends StatelessWidget {
         borderRadius: BorderRadius.horizontal(right: Radius.circular(24)),
       ),
       child: SafeArea(
-        child: ListView(
-          padding: EdgeInsets.zero,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const _DrawerBanner(),
-            _DrawerAction(
-              icon: Icons.arrow_back_rounded,
-              label: 'Indietro',
-              onTap: () {
-                Navigator.pop(context);
-                onBack();
-              },
+            Expanded(
+              child: ListView(
+                padding: EdgeInsets.zero,
+                children: [
+                  _DrawerAction(
+                    icon: Icons.arrow_back_rounded,
+                    label: 'Indietro',
+                    onTap: () {
+                      Navigator.pop(context);
+                      onBack();
+                    },
+                  ),
+                  _DrawerAction(
+                    icon: Icons.how_to_vote_outlined,
+                    label: 'Votazioni',
+                    selezionata: schermata == _Schermata.votazioni,
+                    onTap: () {
+                      Navigator.pop(context);
+                      onVotazioni();
+                    },
+                  ),
+                  _DrawerAction(
+                    icon: Icons.bar_chart_rounded,
+                    label: 'Grafici',
+                    selezionata: schermata == _Schermata.grafici,
+                    onTap: () {
+                      Navigator.pop(context);
+                      onGrafici();
+                    },
+                  ),
+                ],
+              ),
             ),
             const Divider(height: 1),
-            const _EdizioniBlock(),
-            const Divider(height: 1),
+            _EdizioniBlock(onScelta: onVotazioni),
           ],
         ),
       ),
@@ -900,7 +1415,9 @@ class _NavigationDrawer extends StatelessWidget {
 }
 
 class _EdizioniBlock extends StatelessWidget {
-  const _EdizioniBlock();
+  const _EdizioniBlock({required this.onScelta});
+
+  final VoidCallback onScelta;
 
   @override
   Widget build(BuildContext context) {
@@ -921,13 +1438,14 @@ class _EdizioniBlock extends StatelessWidget {
     }
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 16),
       child: _ListaEdizioni(
         edizioni: controller.edizioni,
         selezionata: controller.selezionata?.anno,
         onTap: (edizione) {
           controller.carica(edizione);
           Navigator.pop(context);
+          onScelta();
         },
       ),
     );
@@ -1143,18 +1661,22 @@ class _DrawerAction extends StatelessWidget {
     required this.label,
     required this.onTap,
     this.destructive = false,
+    this.selezionata = false,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback onTap;
   final bool destructive;
+  final bool selezionata;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final color = destructive ? scheme.error : scheme.primary;
     return ListTile(
+      selected: selezionata,
+      selectedTileColor: scheme.primary.withValues(alpha: 0.12),
       contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 2),
       leading: Container(
         width: 40,
