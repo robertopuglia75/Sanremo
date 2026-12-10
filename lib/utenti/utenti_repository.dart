@@ -19,13 +19,31 @@ class UtentiRepository {
     ];
   }
 
-  Future<Utente> crea({required String nome}) async {
-    final row = await _client
-        .from('utenti')
-        .insert({'nome': nome.trim()})
-        .select()
-        .single();
-    return Utente.fromMap(Map<String, dynamic>.from(row));
+  Future<Utente> crea({
+    required String nome,
+    required Uint8List bytes,
+    required String contentType,
+  }) async {
+    final path =
+        '${DateTime.now().microsecondsSinceEpoch}.${_estensione(contentType)}';
+    await _client.storage.from(bucket).uploadBinary(
+      path,
+      bytes,
+      fileOptions: FileOptions(contentType: contentType),
+    );
+    try {
+      final row = await _client
+          .from('utenti')
+          .insert({'nome': nome.trim(), 'immagine_path': path})
+          .select()
+          .single();
+      return Utente.fromMap(Map<String, dynamic>.from(row));
+    } catch (_) {
+      try {
+        await _client.storage.from(bucket).remove([path]);
+      } catch (_) {}
+      rethrow;
+    }
   }
 
   Future<Utente> aggiornaNome(Utente utente, String nome) async {
@@ -43,13 +61,8 @@ class UtentiRepository {
     required Uint8List bytes,
     required String contentType,
   }) async {
-    final extension = switch (contentType) {
-      'image/png' => 'png',
-      'image/webp' => 'webp',
-      _ => 'jpg',
-    };
     final path =
-        '${utente.id}/${DateTime.now().millisecondsSinceEpoch}.$extension';
+        '${utente.id}/${DateTime.now().millisecondsSinceEpoch}.${_estensione(contentType)}';
     await _client.storage
         .from(bucket)
         .uploadBinary(
@@ -77,4 +90,12 @@ class UtentiRepository {
     if (path == null || path.isEmpty) return null;
     return _client.storage.from(bucket).getPublicUrl(path);
   }
+}
+
+String _estensione(String contentType) {
+  return switch (contentType) {
+    'image/png' => 'png',
+    'image/webp' => 'webp',
+    _ => 'jpg',
+  };
 }

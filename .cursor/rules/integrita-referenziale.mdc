@@ -1,0 +1,30 @@
+---
+description: Integrità referenziale e blocco dell'edizione. Ogni tabella nuova aggiorna la cascata e, se appartiene a un'edizione, la funzione che ricarica quel blocco.
+alwaysApply: true
+---
+
+# Integrità referenziale
+
+Regola d'oro del database Sanremo. Vale per ogni tabella nuova o modificata, anche se l'interfaccia non cancella ancora niente.
+
+Cancellare un elemento cancella in cascata tutto ciò che gli appartiene. Non restano record orfani.
+
+Lo strumento è la foreign key con `ON DELETE CASCADE`, nella stessa migration che crea la tabella figlia. Una delete dal dashboard o dal programma deve produrre lo stesso risultato. Un trigger si aggiunge solo quando una foreign key non può esprimere la regola (come `edizioni_una_sola_corrente`, che non è una cascata). Non cancellare i figli dal codice Dart al posto del database.
+
+## Catena prevista
+
+Aggiornare questo elenco ogni volta che nasce una tabella, con il nome reale della colonna.
+
+- Cancellare un utente cancella i suoi voti. Oggi `utenti` non ha figli.
+- Cancellare un'edizione (`edizioni.anno`) cancella i partecipanti (`partecipanti.anno` → `edizioni.anno` on delete cascade) e, quando esisteranno, i voti e ogni altro dato di quell'edizione.
+- Cancellare un partecipante (`partecipanti.id`) cancella i voti assegnati a quel cantante. La tabella `voti` non esiste ancora.
+
+Non creare queste tabelle in anticipo. Al momento di crearle, la foreign key verso il genitore è obbligatoria e va scritta qui.
+
+## Blocco dell'edizione
+
+I dati di un'edizione si leggono solo con `EdizioniRepository.carica`, usata da `EdizioneController.carica`. Parte all'ingresso, sull'edizione corrente, e di nuovo a ogni cambio di edizione. Il risultato sostituisce per intero il blocco precedente.
+
+Oggi la lettura prende `edizioni` e `partecipanti` (`EdizioniRepository.blocco`, poi `EdizioneDati`). Ogni tabella nuova legata a un'edizione, i voti e le successive, si aggiunge a quella stessa funzione nello stesso momento in cui nasce. Non si carica a parte quando cambia l'edizione.
+
+Le policy RLS non si allargano solo per permettere la cascata. La cascata scatta quando la delete del genitore è già consentita. I file nello storage non seguono la foreign key, e Supabase impedisce di cancellarli con un trigger SQL. La foto di un utente sta nel bucket `avatars`. La foto di un partecipante sta nel bucket `partecipanti`, colonna `immagine_path`. Quando si cancella la riga, o la si sostituisce, il file va rimosso tramite lo storage. Vale anche se la riga del partecipante cade in cascata dall'edizione.
