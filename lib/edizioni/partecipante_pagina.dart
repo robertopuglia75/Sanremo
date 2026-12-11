@@ -4,6 +4,7 @@ import 'edizione_scope.dart';
 import 'edizioni_repository.dart';
 import 'foto_sbiadita.dart';
 import 'partecipante.dart';
+import 'storia_pagina.dart';
 import 'testo_pagina.dart';
 import 'video_pagina.dart';
 import 'voto.dart';
@@ -151,6 +152,7 @@ class _PartecipantePaginaState extends State<PartecipantePagina> {
         final visibile = _visibile(partecipante);
         final videoId = idVideoYoutube(partecipante.url);
         final haTesto = partecipante.testo?.trim().isNotEmpty ?? false;
+        final haStoria = partecipante.storia?.trim().isNotEmpty ?? false;
         final path = partecipante.immaginePath;
         final url = path == null || path.isEmpty
             ? null
@@ -230,6 +232,24 @@ class _PartecipantePaginaState extends State<PartecipantePagina> {
                                           partecipante: partecipante,
                                           videoId: videoId,
                                           player: widget.player,
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ],
+                              if (haStoria) ...[
+                                if (haTesto || videoId != null)
+                                  const SizedBox(width: 12),
+                                _IconaAzione(
+                                  icon: Icons.auto_stories_outlined,
+                                  tooltip: 'Storia',
+                                  colore: const Color(0xFF5B4B8A),
+                                  onPressed: () {
+                                    Navigator.of(context).push(
+                                      MaterialPageRoute<void>(
+                                        builder: (context) => StoriaPagina(
+                                          partecipante: partecipante,
                                         ),
                                       ),
                                     );

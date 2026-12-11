@@ -8,6 +8,7 @@ class Partecipante {
     this.cognome,
     required this.titolo,
     this.testo,
+    this.storia,
     this.url,
     this.ordine,
     this.immaginePath,
@@ -20,6 +21,7 @@ class Partecipante {
   final String? cognome;
   final String titolo;
   final String? testo;
+  final String? storia;
   final String? url;
   final int? ordine;
   final String? immaginePath;
@@ -60,6 +62,7 @@ class Partecipante {
       cognome: cognome,
       titolo: titolo,
       testo: testo,
+      storia: storia,
       url: url,
       ordine: valore,
       immaginePath: immaginePath,
@@ -75,6 +78,7 @@ class Partecipante {
       cognome: cognome,
       titolo: titolo,
       testo: testo,
+      storia: storia,
       url: url,
       ordine: ordine,
       immaginePath: immaginePath,
@@ -95,6 +99,7 @@ class Partecipante {
       cognome: map['cognome'] as String?,
       titolo: map['titolo'] as String,
       testo: map['testo'] as String?,
+      storia: map['storia'] as String?,
       url: map['url'] as String?,
       ordine: (map['ordine'] as num?)?.toInt(),
       immaginePath: map['immagine_path'] as String?,

@@ -134,6 +134,7 @@ class EdizioniRepository {
             'testo': _vuoto(testo),
             'url': _vuoto(url),
             'immagine_path': path,
+            // storia non si tocca: una modifica di nome o testo non la cancella.
           })
           .eq('id', partecipante.id);
     } catch (_) {

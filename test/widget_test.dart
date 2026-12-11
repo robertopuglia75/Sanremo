@@ -1332,6 +1332,7 @@ void main() {
       'anno': 2027,
       'nome': '883',
       'titolo': 'Come mai',
+      'storia': 'Due ragazzi di Pavia.',
       'voti': [
         {
           'id': 1,
@@ -1344,6 +1345,21 @@ void main() {
       ],
     });
     expect(partecipante.votoDi('abc'), 7.5);
+    expect(partecipante.storia, 'Due ragazzi di Pavia.');
+    expect(
+      partecipante
+          .conVoto(
+            const Voto(
+              id: 2,
+              partecipanteId: 16,
+              anno: 2027,
+              utenteId: 'abc',
+              valore: 8,
+            ),
+          )
+          .storia,
+      'Due ragazzi di Pavia.',
+    );
     expect(partecipante.voti.single.nome, 'Roberto');
     expect(
       partecipante
@@ -1450,6 +1466,65 @@ void main() {
     expect(find.byTooltip('Open navigation menu'), findsNothing);
   });
 
+  testWidgets('la storia si apre dalla scheda e indietro ci torna', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => EdizioneScope(
+          loadEdizioni: _dueEdizioni,
+          loadDati: (anno) async => EdizioneDati(
+            edizione: Edizione(
+              anno: anno,
+              descrizione: 'Sanremo $anno',
+              corrente: anno == 2027,
+            ),
+            partecipanti: [
+              Partecipante(
+                id: 7,
+                anno: anno,
+                nome: 'Luca',
+                cognome: 'Carboni',
+                titolo: 'La nostra storia',
+                storia: anno == 2027
+                    ? 'Prima di essere famoso lascia un testo in un\'osteria.\n\nA Sanremo, come concorrente, non c\'è mai salito.'
+                    : null,
+              ),
+            ],
+          ),
+          child: child ?? const SizedBox.shrink(),
+        ),
+        home: SanremoHomePage(
+          ascolto: AscoltoEdizione.silenzioso(),
+          loadUtenti: _roberto,
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    await tester.tap(find.text('Roberto'));
+    await tester.pumpAndSettle();
+
+    expect(find.byTooltip('Storia'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('poster-7')));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Storia'), findsOneWidget);
+    expect(find.text('Luca Carboni'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Storia'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('lascia un testo in un\'osteria'),
+      findsOneWidget,
+    );
+    expect(find.text('A chi piace'), findsNothing);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('A chi piace'), findsOneWidget);
+    expect(find.textContaining('lascia un testo in un\'osteria'), findsNothing);
+  });
+
   testWidgets('le frecce salvano il voto a mezzi punti', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -1465,6 +1540,7 @@ void main() {
 
     expect(find.byTooltip('Testo'), findsNothing);
     expect(find.byTooltip('Videoclip'), findsNothing);
+    expect(find.byTooltip('Storia'), findsNothing);
     expect(find.text('—'), findsOneWidget);
     await tester.tap(find.byTooltip('Aumenta'));
     await tester.pumpAndSettle();
