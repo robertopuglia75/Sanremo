@@ -14,6 +14,7 @@ import 'card_size_slider.dart';
 import 'edizioni/ascolto_edizione.dart';
 import 'edizioni/edizione.dart';
 import 'edizioni/edizione_scope.dart';
+import 'edizioni/grafici_pagina.dart';
 import 'edizioni/edizioni_repository.dart';
 import 'edizioni/ordine_lista.dart';
 import 'edizioni/partecipante.dart';
@@ -398,7 +399,13 @@ class _SessionePageState extends State<_SessionePage> {
       body: _saving
           ? const Center(child: CircularProgressIndicator())
           : _schermata == _Schermata.grafici
-          ? const _GraficiPagina()
+          ? _AscoltoVivo(
+              ascolto: widget.ascolto,
+              child: GraficiPagina(
+                utenteId: _utente.id,
+                nomeUtente: _utente.nome,
+              ),
+            )
           : _DatiEdizione(
               amministratore: _utente.amministratore,
               utenteId: _utente.id,
@@ -1307,38 +1314,114 @@ class _PosterPartecipante extends StatelessWidget {
   }
 }
 
-class _GraficiPagina extends StatelessWidget {
-  const _GraficiPagina();
+/// Tiene aperto l'ascolto dei voti mentre si guardano i grafici.
+class _AscoltoVivo extends StatefulWidget {
+  const _AscoltoVivo({required this.ascolto, required this.child});
+
+  final AscoltoEdizione? ascolto;
+  final Widget child;
 
   @override
-  Widget build(BuildContext context) {
-    final descrizione =
-        EdizioneScope.maybeOf(context)?.selezionata?.descrizione ?? '';
-    final theme = Theme.of(context);
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(
-            Icons.bar_chart_rounded,
-            size: 48,
-            color: Color(0xFF1B3A6B),
-          ),
-          const SizedBox(height: 12),
-          Text('Grafici', style: theme.textTheme.headlineSmall),
-          if (descrizione.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text(
-              descrizione,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
+  State<_AscoltoVivo> createState() => _AscoltoVivoState();
+}
+
+class _AscoltoVivoState extends State<_AscoltoVivo>
+    with WidgetsBindingObserver, RouteAware {
+  static const _attesaCambiamento = Duration(milliseconds: 400);
+
+  late final AscoltoEdizione _ascolto =
+      widget.ascolto ?? AscoltoEdizione.supabase();
+  EdizioneController? _controller;
+  Timer? _attesa;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
   }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final prossimo = EdizioneScope.maybeOf(context);
+    if (!identical(prossimo, _controller)) {
+      _controller?.removeListener(_sullaEdizione);
+      _controller = prossimo;
+      _controller?.addListener(_sullaEdizione);
+    }
+    final route = ModalRoute.of(context);
+    if (route is ModalRoute<void>) {
+      _osservatoreRotte.subscribe(this, route);
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _allineaAscolto();
+    });
+  }
+
+  @override
+  void dispose() {
+    _attesa?.cancel();
+    _ascolto.chiudi();
+    _controller?.removeListener(_sullaEdizione);
+    _osservatoreRotte.unsubscribe(this);
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _allineaAscolto();
+      _controller?.aggiorna();
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      _ascolto.chiudi();
+    }
+  }
+
+  @override
+  void didPush() => _allineaAscolto();
+
+  @override
+  void didPopNext() {
+    _allineaAscolto();
+    _controller?.aggiorna();
+  }
+
+  @override
+  void didPop() => _ascolto.chiudi();
+
+  void _sullaEdizione() => _allineaAscolto();
+
+  bool get _paginaVisibile {
+    if (!mounted) return false;
+    final stato = WidgetsBinding.instance.lifecycleState;
+    return stato == null || stato == AppLifecycleState.resumed;
+  }
+
+  void _allineaAscolto() {
+    if (!mounted || !_paginaVisibile) {
+      _ascolto.chiudi();
+      return;
+    }
+    final anno = _controller?.dati?.edizione.anno;
+    if (anno == null) {
+      _ascolto.chiudi();
+      return;
+    }
+    _ascolto.ascolta(anno, _programmaAggiornamento);
+  }
+
+  void _programmaAggiornamento() {
+    _attesa?.cancel();
+    _attesa = Timer(_attesaCambiamento, () {
+      if (!mounted || !_paginaVisibile) return;
+      _controller?.aggiorna();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 class _NavigationDrawer extends StatelessWidget {

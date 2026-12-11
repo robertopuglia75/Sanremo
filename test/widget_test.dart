@@ -6,7 +6,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sanremo/card_size_controller.dart';
 import 'package:sanremo/card_size_layout.dart';
 import 'package:sanremo/edizioni/ascolto_edizione.dart';
+import 'package:sanremo/edizioni/classifica.dart';
 import 'package:sanremo/edizioni/edizione.dart';
+import 'package:sanremo/edizioni/grafici_pagina.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sanremo/edizioni/edizione_dati.dart';
 import 'package:sanremo/edizioni/edizione_scope.dart';
@@ -30,6 +32,17 @@ Future<List<Edizione>> _dueEdizioni() async => const [
   Edizione(anno: 2027, descrizione: 'Sanremo 2027', corrente: true),
   Edizione(anno: 2026, descrizione: 'Sanremo 2026', corrente: false),
 ];
+
+Voto _voto(int id, double valore) {
+  return Voto(
+    id: id,
+    partecipanteId: id,
+    anno: 2027,
+    utenteId: '1',
+    valore: valore,
+    nome: 'Roberto',
+  );
+}
 
 EdizioneDati _blocco(int anno, String nome) {
   return EdizioneDati(
@@ -179,9 +192,11 @@ void main() {
 
       await tester.tap(find.text('Grafici'));
       await tester.pumpAndSettle();
-      expect(find.text('Canzone 2027'), findsNothing);
-      expect(find.text('Grafici'), findsOneWidget);
-      expect(find.text('Sanremo 2027'), findsOneWidget);
+      expect(find.byKey(const ValueKey('poster-2027')), findsNothing);
+      expect(find.text('Canzone 2027'), findsOneWidget);
+      expect(find.text('Grafici'), findsNothing);
+      expect(find.text('Classifiche'), findsOneWidget);
+      expect(find.text('Sanremo 2027'), findsNothing);
 
       await tester.tap(find.byTooltip('Open navigation menu'));
       await tester.pumpAndSettle();
@@ -194,6 +209,170 @@ void main() {
       expect(find.byTooltip('Nuovo partecipante'), findsNothing);
     },
   );
+
+  testWidgets(
+    'dalla classifica un nome apre la scheda e indietro torna ai grafici',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => EdizioneScope(
+            loadEdizioni: _dueEdizioni,
+            loadDati: (anno) async => EdizioneDati(
+              edizione: Edizione(
+                anno: anno,
+                descrizione: 'Sanremo $anno',
+                corrente: anno == 2027,
+              ),
+              partecipanti: [
+                Partecipante(
+                  id: 1,
+                  anno: anno,
+                  nome: '883',
+                  titolo: 'Come mai',
+                  voti: [_voto(1, 9)],
+                ),
+                Partecipante(
+                  id: 2,
+                  anno: anno,
+                  nome: 'Luca',
+                  titolo: 'Altra',
+                  voti: [_voto(2, 6)],
+                ),
+              ],
+            ),
+            child: child ?? const SizedBox.shrink(),
+          ),
+          home: SanremoHomePage(
+            ascolto: AscoltoEdizione.silenzioso(),
+            loadUtenti: _roberto,
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      await tester.tap(find.text('Roberto'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Open navigation menu'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Grafici'));
+      await tester.pumpAndSettle();
+
+      double fontDi(String titolo) {
+        return tester.widget<Text>(find.text(titolo)).style!.fontSize!;
+      }
+
+      expect(fontDi('Come mai'), fontDi('Altra'));
+      expect(fontDi('9'), greaterThan(22));
+      expect(find.text('In testa'), findsNothing);
+      final cardDi = (String titolo) => tester.getSize(
+        find.ancestor(of: find.text(titolo), matching: find.byType(InkWell)),
+      );
+      expect(cardDi('Come mai'), cardDi('Altra'));
+      final prima = tester.getTopLeft(find.text('Come mai'));
+      final seconda = tester.getTopLeft(find.text('Altra'));
+      expect(seconda.dx, greaterThan(prima.dx + 80));
+      expect((seconda.dy - prima.dy).abs(), lessThan(30));
+
+      await tester.tap(find.text('Come mai'));
+      await tester.pumpAndSettle();
+      expect(find.text('A chi piace'), findsOneWidget);
+      expect(find.byKey(const ValueKey('poster-1')), findsNothing);
+
+      await tester.tap(find.byTooltip('Indietro'));
+      await tester.pumpAndSettle();
+      expect(find.text('A chi piace'), findsNothing);
+      expect(find.text('Generale'), findsOneWidget);
+      expect(find.text('Come mai'), findsOneWidget);
+      expect(find.byKey(const ValueKey('poster-1')), findsNothing);
+
+      final generale = tester.getTopLeft(find.text('Generale'));
+      await tester.tap(find.text('Ponderata'));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.text('Generale')), generale);
+      expect(find.text('Come mai'), findsOneWidget);
+      await tester.tap(find.text('Per utente'));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.text('Generale')), generale);
+      expect(
+        tester.getTopLeft(find.text('Utente')).dy,
+        greaterThan(tester.getBottomLeft(find.text('Per utente')).dy),
+      );
+      expect(find.text('Roberto'), findsWidgets);
+      expect(fontDi('Come mai'), fontDi('Altra'));
+    },
+  );
+
+  testWidgets('sul telefono un nome lungo resta dentro la card', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    const titolo = 'Una canzone dal titolo lunghissimo che non deve uscire';
+    const artista = 'Un cantante dal nome davvero molto lungo';
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => EdizioneScope(
+          loadEdizioni: () async => const [
+            Edizione(anno: 2027, descrizione: 'Sanremo 2027', corrente: true),
+          ],
+          loadDati: (anno) async => EdizioneDati(
+            edizione: Edizione(
+              anno: anno,
+              descrizione: 'Sanremo $anno',
+              corrente: true,
+            ),
+            partecipanti: [
+              Partecipante(
+                id: 1,
+                anno: anno,
+                nome: artista,
+                titolo: titolo,
+                voti: [_voto(1, 9.5)],
+              ),
+              Partecipante(
+                id: 2,
+                anno: anno,
+                nome: 'Luca',
+                titolo: 'Corta',
+                voti: [_voto(2, 6)],
+              ),
+            ],
+          ),
+          child: child ?? const SizedBox.shrink(),
+        ),
+        home: const GraficiPagina(utenteId: '1', nomeUtente: 'Roberto'),
+      ),
+    );
+    await tester.pump();
+    EdizioneScope.maybeOf(
+      tester.element(find.byType(GraficiPagina)),
+    )!.apriPredefinita();
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    final testo = tester.widget<Text>(find.text(titolo));
+    expect(testo.maxLines, 2);
+    expect(testo.overflow, TextOverflow.ellipsis);
+    final nome = tester.widget<Text>(find.textContaining(artista));
+    expect(nome.maxLines, 2);
+    Size cardDi(String etichetta) {
+      return tester.getSize(
+        find.ancestor(of: find.text(etichetta), matching: find.byType(InkWell)),
+      );
+    }
+
+    expect(cardDi(titolo), cardDi('Corta'));
+    final prima = tester.getTopLeft(find.text(titolo));
+    final seconda = tester.getTopLeft(find.text('Corta'));
+    expect(seconda.dy, greaterThan(prima.dy + 40));
+    expect((seconda.dx - prima.dx).abs(), lessThan(24));
+    expect(
+      tester.widget<Text>(find.text('9,5')).style!.fontSize!,
+      greaterThan(12),
+    );
+  });
 
   testWidgets('molte edizioni scorrono dentro al loro blocco', (tester) async {
     await tester.pumpWidget(
@@ -1107,6 +1286,35 @@ void main() {
     expect(intensitaNonPiace(0), 1);
     expect(intensitaNonPiace(5.5), 0);
     expect(intensitaNonPiace(2), greaterThan(intensitaNonPiace(5.5)));
+    expect(mediaPonderata([10, 6, 6, 6]), 6);
+    expect(mediaPonderata([10, 7, 4]), 7);
+    expect(mediaPonderata([10, 6]), 8);
+    expect(mediaPonderata(const []), isNull);
+    final voci = vociClassifica([
+      Partecipante(
+        id: 1,
+        anno: 2027,
+        nome: 'Bianchi',
+        titolo: 'Uno',
+        voti: [_voto(1, 8)],
+      ),
+      Partecipante(
+        id: 2,
+        anno: 2027,
+        nome: 'Alfa',
+        titolo: 'Due',
+        voti: [_voto(2, 8)],
+      ),
+      Partecipante(
+        id: 3,
+        anno: 2027,
+        nome: 'Neri',
+        titolo: 'Tre',
+        voti: [_voto(3, 5)],
+      ),
+    ], (partecipante) => partecipante.media);
+    expect(voci.map((voce) => voce.posto).toList(), [1, 1, 3]);
+    expect(voci.first.partecipante.autore, 'Alfa');
     final rosso = coloreVoto(0);
     final giallo = coloreVoto(5);
     final verde = coloreVoto(10);
