@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'edizione.dart';
 import 'edizione_dati.dart';
 import 'edizioni_repository.dart';
+import 'commento.dart';
 import 'partecipante.dart';
 import 'voto.dart';
 
@@ -76,6 +77,22 @@ class EdizioneController extends ChangeNotifier {
         for (final partecipante in attuali.partecipanti)
           if (partecipante.id == voto.partecipanteId)
             partecipante.conVoto(voto)
+          else
+            partecipante,
+      ],
+    );
+    notifyListeners();
+  }
+
+  void impostaCommento(Commento commento) {
+    final attuali = dati;
+    if (attuali == null) return;
+    dati = EdizioneDati(
+      edizione: attuali.edizione,
+      partecipanti: [
+        for (final partecipante in attuali.partecipanti)
+          if (partecipante.id == commento.partecipanteId)
+            partecipante.conCommento(commento)
           else
             partecipante,
       ],

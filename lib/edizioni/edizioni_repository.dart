@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'edizione.dart';
 import 'edizione_dati.dart';
+import 'commento.dart';
 import 'partecipante.dart';
 import 'voto.dart';
 
@@ -18,7 +19,7 @@ class EdizioniRepository {
   /// Select unico di [carica]. Ogni tabella legata all'edizione si aggiunge
   /// qui e in [EdizioneDati]: al cambio edizione si ricarica tutto il blocco.
   static const blocco =
-      'anno, descrizione, corrente, partecipanti(*, voti(*, utenti(nome)))';
+      'anno, descrizione, corrente, partecipanti(*, voti(*, utenti(nome)), commenti(*, utenti(nome, immagine_path)))';
 
   Future<List<Edizione>> elenco() async {
     final rows = await _client
@@ -203,6 +204,27 @@ class EdizioniRepository {
         .select('id, partecipante_id, anno, utente_id, voto, utenti(nome)')
         .single();
     return Voto.fromMap(Map<String, dynamic>.from(row));
+  }
+
+  Future<Commento> salvaCommento({
+    required int partecipanteId,
+    required int anno,
+    required String utenteId,
+    required String testo,
+  }) async {
+    final row = await _client
+        .from('commenti')
+        .insert({
+          'partecipante_id': partecipanteId,
+          'anno': anno,
+          'utente_id': utenteId,
+          'testo': testo.trim(),
+        })
+        .select(
+          'id, partecipante_id, anno, utente_id, testo, creato_il, utenti(nome, immagine_path)',
+        )
+        .single();
+    return Commento.fromMap(Map<String, dynamic>.from(row));
   }
 
   /// [idsInOrdine] è l'ordine di uscita, dal primo all'ultimo.

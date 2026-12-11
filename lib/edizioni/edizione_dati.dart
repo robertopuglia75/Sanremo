@@ -4,7 +4,7 @@ import 'partecipante.dart';
 
 /// Blocco di un'edizione. Ogni tabella nuova legata all'anno si aggiunge
 /// qui e in EdizioniRepository.blocco, e si ricarica con EdizioniRepository.carica.
-/// I voti stanno dentro ciascun partecipante.
+/// I voti e i commenti stanno dentro ciascun partecipante.
 class EdizioneDati {
   const EdizioneDati({required this.edizione, required this.partecipanti});
 

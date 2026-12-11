@@ -1,3 +1,4 @@
+import 'commento.dart';
 import 'voto.dart';
 
 class Partecipante {
@@ -13,6 +14,7 @@ class Partecipante {
     this.ordine,
     this.immaginePath,
     this.voti = const [],
+    this.commenti = const [],
   });
 
   final int id;
@@ -26,6 +28,7 @@ class Partecipante {
   final int? ordine;
   final String? immaginePath;
   final List<Voto> voti;
+  final List<Commento> commenti;
 
   double? votoDi(String utenteId) {
     for (final voto in voti) {
@@ -67,6 +70,7 @@ class Partecipante {
       ordine: valore,
       immaginePath: immaginePath,
       voti: voti,
+      commenti: commenti,
     );
   }
 
@@ -87,11 +91,34 @@ class Partecipante {
           if (esistente.utenteId != voto.utenteId) esistente,
         voto.nome == null ? voto.conNome(_nomeDi(voto.utenteId)) : voto,
       ],
+      commenti: commenti,
+    );
+  }
+
+  Partecipante conCommento(Commento commento) {
+    return Partecipante(
+      id: id,
+      anno: anno,
+      nome: nome,
+      cognome: cognome,
+      titolo: titolo,
+      testo: testo,
+      storia: storia,
+      url: url,
+      ordine: ordine,
+      immaginePath: immaginePath,
+      voti: voti,
+      commenti: [
+        for (final esistente in commenti)
+          if (esistente.id != commento.id) esistente,
+        commento,
+      ],
     );
   }
 
   factory Partecipante.fromMap(Map<String, dynamic> map) {
     final righe = map['voti'] as List? ?? const [];
+    final messaggi = map['commenti'] as List? ?? const [];
     return Partecipante(
       id: (map['id'] as num).toInt(),
       anno: (map['anno'] as num).toInt(),
@@ -106,6 +133,10 @@ class Partecipante {
       voti: [
         for (final riga in righe)
           Voto.fromMap(Map<String, dynamic>.from(riga as Map)),
+      ],
+      commenti: [
+        for (final riga in messaggi)
+          Commento.fromMap(Map<String, dynamic>.from(riga as Map)),
       ],
     );
   }

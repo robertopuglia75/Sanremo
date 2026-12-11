@@ -7,6 +7,7 @@ import 'package:sanremo/card_size_controller.dart';
 import 'package:sanremo/card_size_layout.dart';
 import 'package:sanremo/edizioni/ascolto_edizione.dart';
 import 'package:sanremo/edizioni/classifica.dart';
+import 'package:sanremo/edizioni/commento.dart';
 import 'package:sanremo/edizioni/edizione.dart';
 import 'package:sanremo/edizioni/grafici_pagina.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -953,7 +954,10 @@ void main() {
     await tester.scrollUntilVisible(
       find.text('Persona 20'),
       80,
-      scrollable: find.byType(Scrollable),
+      scrollable: find.descendant(
+        of: find.byKey(const Key('lista-A chi piace')),
+        matching: find.byType(Scrollable),
+      ),
     );
     await tester.pump();
     expect(find.text('Persona 20'), findsOneWidget);
@@ -1394,6 +1398,67 @@ void main() {
     );
   });
 
+  test('i commenti restano in ordine e sopravvivono al voto', () {
+    final prima = Commento(
+      id: 1,
+      partecipanteId: 16,
+      anno: 2027,
+      utenteId: 'a',
+      testo: 'Prima',
+      creatoIl: DateTime.utc(2026, 12, 11, 10),
+      nome: 'Roberto',
+    );
+    final dopo = Commento(
+      id: 2,
+      partecipanteId: 16,
+      anno: 2027,
+      utenteId: 'b',
+      testo: 'Dopo',
+      creatoIl: DateTime.utc(2026, 12, 11, 11),
+      nome: 'France',
+    );
+    expect(commentiInOrdine([dopo, prima]).map((commento) => commento.testo), [
+      'Prima',
+      'Dopo',
+    ]);
+    final partecipante = Partecipante.fromMap({
+      'id': 16,
+      'anno': 2027,
+      'nome': '883',
+      'titolo': 'Come mai',
+      'commenti': [
+        {
+          'id': 1,
+          'partecipante_id': 16,
+          'anno': 2027,
+          'utente_id': 'a',
+          'testo': 'Prima',
+          'creato_il': '2026-12-11T10:00:00Z',
+          'utenti': {'nome': 'Roberto', 'immagine_path': null},
+        },
+      ],
+    });
+    expect(partecipante.commenti.single.nome, 'Roberto');
+    expect(
+      partecipante
+          .conVoto(
+            const Voto(
+              id: 3,
+              partecipanteId: 16,
+              anno: 2027,
+              utenteId: 'a',
+              valore: 8,
+            ),
+          )
+          .commenti
+          .single
+          .testo,
+      'Prima',
+    );
+    expect(partecipante.conCommento(dopo).commenti, hasLength(2));
+    expect(partecipante.conCommento(prima).commenti, hasLength(1));
+  });
+
   testWidgets('il back fisico torna alla schermata precedente', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -1525,6 +1590,160 @@ void main() {
     expect(find.textContaining('lascia un testo in un\'osteria'), findsNothing);
   });
 
+  testWidgets('i commenti stanno a destra e il mio messaggio è a destra', (
+    tester,
+  ) async {
+    String? inviato;
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => EdizioneScope(
+          loadEdizioni: _dueEdizioni,
+          loadDati: (anno) async => EdizioneDati(
+            edizione: Edizione(
+              anno: anno,
+              descrizione: 'Sanremo $anno',
+              corrente: anno == 2027,
+            ),
+            partecipanti: [
+              Partecipante(
+                id: anno,
+                anno: anno,
+                nome: '883',
+                titolo: 'Come mai',
+                commenti: anno == 2027 ? _dueMessaggi() : const [],
+              ),
+            ],
+          ),
+          child: child ?? const SizedBox.shrink(),
+        ),
+        home: _SchedaCommenti(
+          onInvia: (testo) async {
+            inviato = testo;
+            return _messaggio(
+              id: 9,
+              utenteId: '1',
+              nome: 'Roberto',
+              testo: testo,
+              ora: 13,
+            );
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(
+      tester.getTopLeft(find.byKey(const Key('chat'))).dx,
+      greaterThan(tester.getTopRight(find.text('A chi piace')).dx),
+    );
+    expect(
+      tester.getTopLeft(find.byKey(const Key('avatar-1'))).dx,
+      lessThan(tester.getTopLeft(find.byKey(const Key('bolla-1'))).dx),
+    );
+    expect(
+      tester.getTopLeft(find.byKey(const Key('bolla-2'))).dx,
+      greaterThan(tester.getTopLeft(find.byKey(const Key('avatar-1'))).dx),
+    );
+    expect(
+      tester.getTopRight(find.byKey(const Key('avatar-2'))).dx,
+      greaterThan(tester.getTopRight(find.byKey(const Key('bolla-2'))).dx),
+    );
+    expect(find.text('France'), findsOneWidget);
+    expect(find.text('Bella'), findsOneWidget);
+    expect(tester.getSize(find.byKey(const Key('chat'))).height, lessThan(220));
+    expect(
+      tester.getTopLeft(find.text('Come mai')).dy,
+      greaterThan(tester.getBottomLeft(find.byTooltip('Indietro')).dy + 10),
+    );
+
+    await tester.tap(find.byTooltip('Scrivi'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('commento-testo')), 'Ancora');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Invia'));
+    await tester.pumpAndSettle();
+    expect(inviato, 'Ancora');
+    expect(find.text('Ancora'), findsOneWidget);
+    expect(find.byTooltip('Scrivi'), findsOneWidget);
+  });
+
+  testWidgets('sul telefono la chat scorre e in sola lettura non si scrive', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => EdizioneScope(
+          loadEdizioni: () async => const [
+            Edizione(anno: 2027, descrizione: 'Sanremo 2027', corrente: true),
+            Edizione(anno: 2026, descrizione: 'Sanremo 2026', corrente: false),
+          ],
+          loadDati: (anno) async => EdizioneDati(
+            edizione: Edizione(
+              anno: anno,
+              descrizione: 'Sanremo $anno',
+              corrente: anno == 2027,
+            ),
+            partecipanti: [
+              Partecipante(
+                id: 7,
+                anno: anno,
+                nome: '883',
+                titolo: 'Come mai',
+                commenti: [
+                  for (var i = 1; i <= 20; i++)
+                    _messaggio(
+                      id: i,
+                      utenteId: i.isEven ? '1' : 'f',
+                      nome: i.isEven ? 'Roberto' : 'France',
+                      testo: 'Messaggio ${i.toString().padLeft(2, '0')}',
+                      ora: i,
+                    ),
+                ],
+              ),
+            ],
+          ),
+          child: child ?? const SizedBox.shrink(),
+        ),
+        home: const _SchedaCommenti(partecipanteId: 7),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('Messaggio 20'), findsOneWidget);
+    expect(find.text('Messaggio 01'), findsNothing);
+    expect(
+      tester.getTopLeft(find.byKey(const Key('chat'))).dx,
+      greaterThan(tester.getTopRight(find.text('A chi piace')).dx),
+    );
+    expect(find.byTooltip('Scrivi'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('Messaggio 01'),
+      40,
+      scrollable: find.descendant(
+        of: find.byKey(const Key('chat-messaggi')),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    expect(find.text('Messaggio 01'), findsOneWidget);
+
+    EdizioneScope.maybeOf(
+      tester.element(find.byKey(const Key('chat'))),
+    )!.carica(
+      const Edizione(anno: 2026, descrizione: 'Sanremo 2026', corrente: false),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Scrivi'), findsNothing);
+    expect(find.textContaining('Messaggio'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('le frecce salvano il voto a mezzi punti', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -1637,6 +1856,70 @@ void main() {
     expect(find.text('Orizzontale'), findsOneWidget);
     expect(find.text('Apri su YouTube'), findsOneWidget);
   });
+}
+
+Commento _messaggio({
+  required int id,
+  required String utenteId,
+  required String nome,
+  required String testo,
+  required int ora,
+}) {
+  return Commento(
+    id: id,
+    partecipanteId: 2027,
+    anno: 2027,
+    utenteId: utenteId,
+    testo: testo,
+    creatoIl: DateTime.utc(2026, 12, 11, ora),
+    nome: nome,
+  );
+}
+
+List<Commento> _dueMessaggi() {
+  return [
+    _messaggio(id: 1, utenteId: 'f', nome: 'France', testo: 'Bella', ora: 10),
+    _messaggio(id: 2, utenteId: '1', nome: 'Roberto', testo: 'La mia', ora: 11),
+  ];
+}
+
+class _SchedaCommenti extends StatefulWidget {
+  const _SchedaCommenti({this.onInvia, this.partecipanteId = 2027});
+
+  final Future<Commento> Function(String testo)? onInvia;
+  final int partecipanteId;
+
+  @override
+  State<_SchedaCommenti> createState() => _SchedaCommentiState();
+}
+
+class _SchedaCommentiState extends State<_SchedaCommenti> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      EdizioneScope.maybeOf(context)?.apriPredefinita();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PartecipantePagina(
+      partecipanteId: widget.partecipanteId,
+      utenteId: '1',
+      commenta: widget.onInvia == null
+          ? null
+          : ({
+              required partecipanteId,
+              required anno,
+              required utenteId,
+              required testo,
+            }) {
+              return widget.onInvia!(testo);
+            },
+    );
+  }
 }
 
 class _ApreScheda extends StatefulWidget {

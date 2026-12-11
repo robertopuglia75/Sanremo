@@ -1,5 +1,9 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
+import 'chat_scheda.dart';
+import 'commento.dart';
 import 'edizione_scope.dart';
 import 'edizioni_repository.dart';
 import 'foto_sbiadita.dart';
@@ -17,18 +21,28 @@ typedef SalvaVoto =
       required double valore,
     });
 
+typedef SalvaCommento =
+    Future<Commento> Function({
+      required int partecipanteId,
+      required int anno,
+      required String utenteId,
+      required String testo,
+    });
+
 class PartecipantePagina extends StatefulWidget {
   const PartecipantePagina({
     super.key,
     required this.partecipanteId,
     required this.utenteId,
     this.salva,
+    this.commenta,
     this.player,
   });
 
   final int partecipanteId;
   final String utenteId;
   final SalvaVoto? salva;
+  final SalvaCommento? commenta;
   final Widget Function(String videoId)? player;
 
   @override
@@ -122,6 +136,31 @@ class _PartecipantePaginaState extends State<PartecipantePagina> {
     await _salva(valore);
   }
 
+  Future<void> _commenta(String testo) async {
+    final controller = EdizioneScope.maybeOf(context);
+    final partecipante = _trova();
+    if (controller == null || partecipante == null || controller.soloLettura) {
+      return;
+    }
+    try {
+      final salva = widget.commenta ?? EdizioniRepository().salvaCommento;
+      final commento = await salva(
+        partecipanteId: partecipante.id,
+        anno: partecipante.anno,
+        utenteId: widget.utenteId,
+        testo: testo,
+      );
+      if (!mounted) return;
+      controller.impostaCommento(commento);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Non riesco a salvare il commento.')),
+      );
+      rethrow;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final controller = EdizioneScope.maybeOf(context);
@@ -189,111 +228,87 @@ class _PartecipantePaginaState extends State<PartecipantePagina> {
                   SafeArea(
                     bottom: false,
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 18, 16, 6),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
+                      padding: const EdgeInsets.fromLTRB(16, 18, 16, 0),
+                      child: Row(
                         children: [
-                          Row(
-                            children: [
-                              _IconaAzione(
-                                icon: Icons.arrow_back_rounded,
-                                tooltip: 'Indietro',
-                                colore: const Color(0xFF1B3A6B),
-                                onPressed: () => Navigator.of(context).pop(),
-                              ),
-                              const Spacer(),
-                              if (haTesto)
-                                _IconaAzione(
-                                  icon: Icons.lyrics_outlined,
-                                  tooltip: 'Testo',
-                                  colore: const Color(0xFFE4C36A),
-                                  coloreIcona: const Color(0xFF1B3A6B),
-                                  onPressed: () {
-                                    Navigator.of(context).push(
-                                      MaterialPageRoute<void>(
-                                        builder: (context) => TestoPagina(
-                                          partecipante: partecipante,
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                              if (videoId != null) ...[
-                                const SizedBox(width: 12),
-                                _IconaAzione(
-                                  icon: Icons.smart_display_outlined,
-                                  tooltip: 'Videoclip',
-                                  colore: const Color(0xFFC62828),
-                                  onPressed: () {
-                                    Navigator.of(context).push(
-                                      MaterialPageRoute<void>(
-                                        builder: (context) => VideoPagina(
-                                          partecipante: partecipante,
-                                          videoId: videoId,
-                                          player: widget.player,
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                              ],
-                              if (haStoria) ...[
-                                if (haTesto || videoId != null)
-                                  const SizedBox(width: 12),
-                                _IconaAzione(
-                                  icon: Icons.auto_stories_outlined,
-                                  tooltip: 'Storia',
-                                  colore: const Color(0xFF5B4B8A),
-                                  onPressed: () {
-                                    Navigator.of(context).push(
-                                      MaterialPageRoute<void>(
-                                        builder: (context) => StoriaPagina(
-                                          partecipante: partecipante,
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                              ],
-                            ],
+                          _IconaAzione(
+                            icon: Icons.arrow_back_rounded,
+                            tooltip: 'Indietro',
+                            colore: const Color(0xFF1B3A6B),
+                            onPressed: () => Navigator.of(context).pop(),
                           ),
-                          const Padding(
-                            padding: EdgeInsets.only(left: 12),
-                            child: _RigaOro(),
-                          ),
-                          const SizedBox(height: 8),
-                          Padding(
-                            padding: const EdgeInsets.only(left: 12),
-                            child: Text(
-                              partecipante.titolo,
-                              style: const TextStyle(
-                                fontSize: 32,
-                                fontWeight: FontWeight.w700,
-                                height: 1.05,
-                                color: Color(0xFF1B3A6B),
-                              ),
+                          const Spacer(),
+                          if (haTesto)
+                            _IconaAzione(
+                              icon: Icons.lyrics_outlined,
+                              tooltip: 'Testo',
+                              colore: const Color(0xFFE4C36A),
+                              coloreIcona: const Color(0xFF1B3A6B),
+                              onPressed: () {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (context) =>
+                                        TestoPagina(partecipante: partecipante),
+                                  ),
+                                );
+                              },
                             ),
-                          ),
-                          const SizedBox(height: 2),
-                          Padding(
-                            padding: const EdgeInsets.only(left: 12),
-                            child: Text(
-                              partecipante.autore,
-                              style: const TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w600,
-                                color: Color(0xFF8A7340),
-                              ),
+                          if (videoId != null) ...[
+                            const SizedBox(width: 12),
+                            _IconaAzione(
+                              icon: Icons.smart_display_outlined,
+                              tooltip: 'Videoclip',
+                              colore: const Color(0xFFC62828),
+                              onPressed: () {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (context) => VideoPagina(
+                                      partecipante: partecipante,
+                                      videoId: videoId,
+                                      player: widget.player,
+                                    ),
+                                  ),
+                                );
+                              },
                             ),
-                          ),
+                          ],
+                          if (haStoria) ...[
+                            if (haTesto || videoId != null)
+                              const SizedBox(width: 12),
+                            _IconaAzione(
+                              icon: Icons.auto_stories_outlined,
+                              tooltip: 'Storia',
+                              colore: const Color(0xFF5B4B8A),
+                              onPressed: () {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (context) => StoriaPagina(
+                                      partecipante: partecipante,
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ],
                         ],
                       ),
                     ),
                   ),
-                  const Spacer(),
-                  _Giudizi(voti: partecipante.voti),
-                  const SizedBox(height: 12),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: _ZonaCentrale(
+                        titolo: partecipante.titolo,
+                        autore: partecipante.autore,
+                        voti: partecipante.voti,
+                        commenti: partecipante.commenti,
+                        utenteId: widget.utenteId,
+                        puoScrivere: attivo,
+                        onInvia: attivo ? _commenta : null,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
                   Padding(
                     padding: EdgeInsets.fromLTRB(16, 0, 16, 14 + sotto),
                     child: _SchedaVoto(
@@ -327,6 +342,132 @@ class _PartecipantePaginaState extends State<PartecipantePagina> {
   }
 }
 
+class _ZonaCentrale extends StatelessWidget {
+  const _ZonaCentrale({
+    required this.titolo,
+    required this.autore,
+    required this.voti,
+    required this.commenti,
+    required this.utenteId,
+    required this.puoScrivere,
+    required this.onInvia,
+  });
+
+  final String titolo;
+  final String autore;
+  final List<Voto> voti;
+  final List<Commento> commenti;
+  final String utenteId;
+  final bool puoScrivere;
+  final Future<void> Function(String testo)? onInvia;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final size = MediaQuery.sizeOf(context);
+        final disponibile = constraints.maxWidth;
+        final telefono = size.width < 600;
+        final listeBase = math.max(size.width / 6, 140.0);
+        final liste = math.min(listeBase, disponibile * 0.42);
+        final chat = telefono
+            ? math.max(120.0, disponibile - liste - 8)
+            : math.min(disponibile * 0.46, 300.0);
+        final intestazione = <Widget>[
+          const SizedBox(height: 16),
+          const Padding(padding: EdgeInsets.only(left: 12), child: _RigaOro()),
+          const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.only(left: 12),
+            child: Text(
+              titolo,
+              style: const TextStyle(
+                fontSize: 32,
+                fontWeight: FontWeight.w700,
+                height: 1.05,
+                color: Color(0xFF1B3A6B),
+              ),
+            ),
+          ),
+          const SizedBox(height: 2),
+          Padding(
+            padding: const EdgeInsets.only(left: 12),
+            child: Text(
+              autore,
+              style: const TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF8A7340),
+              ),
+            ),
+          ),
+        ];
+        final messaggi = ChatScheda(
+          larghezza: chat,
+          maxAltezza: math.max(56, constraints.maxHeight - 4),
+          commenti: commenti,
+          utenteId: utenteId,
+          puoScrivere: puoScrivere,
+          onInvia: onInvia,
+        );
+        if (telefono) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ...intestazione,
+              const SizedBox(height: 8),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, zona) {
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        SizedBox(
+                          width: liste,
+                          child: _Giudizi(voti: voti),
+                        ),
+                        const SizedBox(width: 4),
+                        ChatScheda(
+                          larghezza: math.max(120.0, zona.maxWidth - liste - 4),
+                          maxAltezza: math.max(56, zona.maxHeight),
+                          commenti: commenti,
+                          utenteId: utenteId,
+                          puoScrivere: puoScrivere,
+                          onInvia: onInvia,
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ...intestazione,
+                  const Spacer(),
+                  SizedBox(
+                    width: liste,
+                    child: _Giudizi(voti: voti),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            messaggi,
+          ],
+        );
+      },
+    );
+  }
+}
+
 class _Giudizi extends StatelessWidget {
   const _Giudizi({required this.voti});
 
@@ -334,38 +475,27 @@ class _Giudizi extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final sesto = MediaQuery.sizeOf(context).width / 6;
-    final larghezza = sesto < 140 ? 140.0 : sesto;
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: Padding(
-        padding: const EdgeInsets.only(left: 16),
-        child: SizedBox(
-          width: larghezza,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _ListaGiudizio(
-                titolo: 'A chi piace',
-                voti: chiPiace(voti),
-                colore: coloreChiPiace,
-                coloreTitolo: const Color(0xFF146B38),
-                sfondo: const Color(0xE6F3F7F1),
-                bordo: const Color(0xFFC5DDD0),
-              ),
-              const SizedBox(height: 8),
-              _ListaGiudizio(
-                titolo: 'A chi non piace',
-                voti: chiNonPiace(voti),
-                colore: coloreChiNonPiace,
-                coloreTitolo: const Color(0xFFB71C1C),
-                sfondo: const Color(0xE6F8F1F1),
-                bordo: const Color(0xFFE4C9C9),
-              ),
-            ],
-          ),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _ListaGiudizio(
+          titolo: 'A chi piace',
+          voti: chiPiace(voti),
+          colore: coloreChiPiace,
+          coloreTitolo: const Color(0xFF146B38),
+          sfondo: const Color(0x5590C9A8),
+          bordo: const Color(0x8890C9A8),
         ),
-      ),
+        const SizedBox(height: 8),
+        _ListaGiudizio(
+          titolo: 'A chi non piace',
+          voti: chiNonPiace(voti),
+          colore: coloreChiNonPiace,
+          coloreTitolo: const Color(0xFFB71C1C),
+          sfondo: const Color(0x55E09A9A),
+          bordo: const Color(0x88E09A9A),
+        ),
+      ],
     );
   }
 }
@@ -440,6 +570,7 @@ class _ListaGiudizio extends StatelessWidget {
               ConstrainedBox(
                 constraints: const BoxConstraints(maxHeight: 96),
                 child: ListView.builder(
+                  key: Key('lista-$titolo'),
                   shrinkWrap: true,
                   primary: false,
                   cacheExtent: 0,
@@ -452,7 +583,7 @@ class _ListaGiudizio extends StatelessWidget {
                       padding: const EdgeInsets.only(bottom: 3),
                       child: DecoratedBox(
                         decoration: BoxDecoration(
-                          color: const Color(0xF7FFFFFF),
+                          color: const Color(0x99FFFFFF),
                           borderRadius: BorderRadius.circular(7),
                         ),
                         child: Padding(
@@ -590,80 +721,85 @@ class _SchedaVoto extends StatelessWidget {
     final coloreNumero = valore == null
         ? const Color(0xFFC5CAD3)
         : coloreVoto(valore!);
-    return Material(
-      color: const Color(0xF7FFFFFF),
-      elevation: 8,
-      shadowColor: const Color(0x40101820),
-      borderRadius: BorderRadius.circular(22),
+    final barra = SliderTheme(
+      data: SliderTheme.of(context).copyWith(
+        trackHeight: 3,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8),
+        overlayShape: const RoundSliderOverlayShape(overlayRadius: 0),
+        activeTrackColor: coloreNumero,
+        inactiveTrackColor: const Color(0xFFD5D8DE),
+        thumbColor: coloreNumero,
+        overlayColor: const Color(0x331F8A4C),
+      ),
+      child: Slider(
+        min: 0,
+        max: 10,
+        divisions: 20,
+        value: mostrato.clamp(0, 10),
+        label: valore == null ? null : formatoVoto(mostrato),
+        onChanged: onTrascina,
+        onChangeEnd: onRilascia,
+      ),
+    );
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: const Color(0x55FFFFFF),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: const Color(0x88FFFFFF)),
+      ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+        padding: const EdgeInsets.fromLTRB(10, 2, 10, 2),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Row(
-              children: [
-                _CerchioVoto(
-                  testo: valore == null ? '—' : formatoVoto(valore!),
-                  colore: coloreNumero,
-                  attivo: onToccaNumero != null,
-                  onTap: onToccaNumero,
-                ),
-                const SizedBox(width: 14),
-                _Freccia(
-                  icon: Icons.remove,
-                  tooltip: 'Diminuisci',
-                  attiva: puoScendere,
-                  onPressed: puoScendere ? () => onPasso?.call(-1) : null,
-                ),
-                Expanded(
-                  child: SliderTheme(
-                    data: SliderTheme.of(context).copyWith(
-                      trackHeight: 3,
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      thumbShape: const RoundSliderThumbShape(
-                        enabledThumbRadius: 8,
-                      ),
-                      overlayShape: const RoundSliderOverlayShape(
-                        overlayRadius: 16,
-                      ),
-                      activeTrackColor: coloreNumero,
-                      inactiveTrackColor: const Color(0xFFD5D8DE),
-                      thumbColor: coloreNumero,
-                      overlayColor: const Color(0x331F8A4C),
-                    ),
-                    child: Slider(
-                      min: 0,
-                      max: 10,
-                      divisions: 20,
-                      value: mostrato.clamp(0, 10),
-                      label: valore == null ? null : formatoVoto(mostrato),
-                      onChanged: onTrascina,
-                      onChangeEnd: onRilascia,
-                    ),
-                  ),
-                ),
-                _Freccia(
-                  icon: Icons.add,
-                  tooltip: 'Aumenta',
-                  attiva: puoSalire,
-                  onPressed: puoSalire ? () => onPasso?.call(1) : null,
-                ),
-              ],
+            _CerchioVoto(
+              testo: valore == null ? '—' : formatoVoto(valore!),
+              colore: coloreNumero,
+              attivo: onToccaNumero != null,
+              onTap: onToccaNumero,
             ),
-            if (mediaTesto != null) ...[
-              const SizedBox(height: 8),
-              Text(
-                mediaTesto,
-                key: const Key('voto-media'),
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Color(0xFF1B3A6B),
-                  fontWeight: FontWeight.w600,
-                  fontSize: 14,
-                  height: 1.2,
+            const SizedBox(width: 10),
+            _Freccia(
+              icon: Icons.remove,
+              tooltip: 'Diminuisci',
+              attiva: puoScendere,
+              onPressed: puoScendere ? () => onPasso?.call(-1) : null,
+            ),
+            Expanded(
+              child: SizedBox(
+                height: 68,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    SizedBox(height: 36, child: barra),
+                    if (mediaTesto != null)
+                      Positioned(
+                        top: 52,
+                        left: 0,
+                        right: 0,
+                        child: Text(
+                          mediaTesto,
+                          key: const Key('voto-media'),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Color(0xFF1B3A6B),
+                            fontWeight: FontWeight.w600,
+                            fontSize: 14,
+                            height: 1.1,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
-            ],
+            ),
+            _Freccia(
+              icon: Icons.add,
+              tooltip: 'Aumenta',
+              attiva: puoSalire,
+              onPressed: puoSalire ? () => onPasso?.call(1) : null,
+            ),
           ],
         ),
       ),

@@ -15,9 +15,9 @@ Lo strumento è la foreign key con `ON DELETE CASCADE`, nella stessa migration c
 
 Aggiornare questo elenco ogni volta che nasce una tabella, con il nome reale della colonna.
 
-- Cancellare un utente (`utenti.id`) cancella i suoi voti (`voti.utente_id` → `utenti.id` on delete cascade).
-- Cancellare un'edizione (`edizioni.anno`) cancella i partecipanti (`partecipanti.anno` → `edizioni.anno` on delete cascade) e i voti (`voti.anno` → `edizioni.anno` on delete cascade).
-- Cancellare un partecipante (`partecipanti.id`) cancella i voti assegnati a quel cantante (`voti.partecipante_id` → `partecipanti.id` on delete cascade).
+- Cancellare un utente (`utenti.id`) cancella i suoi voti (`voti.utente_id` → `utenti.id` on delete cascade) e i suoi commenti (`commenti.utente_id` → `utenti.id` on delete cascade).
+- Cancellare un'edizione (`edizioni.anno`) cancella i partecipanti (`partecipanti.anno` → `edizioni.anno` on delete cascade), i voti (`voti.anno` → `edizioni.anno` on delete cascade) e i commenti (`commenti.anno` → `edizioni.anno` on delete cascade).
+- Cancellare un partecipante (`partecipanti.id`) cancella i voti assegnati a quel cantante (`voti.partecipante_id` → `partecipanti.id` on delete cascade) e i commenti su quel cantante (`commenti.partecipante_id` → `partecipanti.id` on delete cascade).
 
 Non creare queste tabelle in anticipo. Al momento di crearle, la foreign key verso il genitore è obbligatoria e va scritta qui.
 
@@ -25,6 +25,6 @@ Non creare queste tabelle in anticipo. Al momento di crearle, la foreign key ver
 
 I dati di un'edizione si leggono solo con `EdizioniRepository.carica`, usata da `EdizioneController.carica`. Parte all'ingresso, sull'edizione corrente, e di nuovo a ogni cambio di edizione. Il risultato sostituisce per intero il blocco precedente.
 
-Oggi la lettura prende `edizioni`, `partecipanti` e, dentro ogni partecipante, `voti` con il nome di chi ha votato (`utenti.nome`) (`EdizioniRepository.blocco`, poi `EdizioneDati`). `partecipanti.storia` è una colonna della riga, non una tabella: arriva con `partecipanti(*)` nello stesso blocco. Ogni tabella nuova legata a un'edizione si aggiunge a quella stessa funzione nello stesso momento in cui nasce. Non si carica a parte quando cambia l'edizione.
+Oggi la lettura prende `edizioni`, `partecipanti` e, dentro ogni partecipante, `voti` con il nome di chi ha votato (`utenti.nome`) e `commenti` con nome e foto di chi ha scritto (`utenti.nome`, `utenti.immagine_path`) (`EdizioniRepository.blocco`, poi `EdizioneDati`). `partecipanti.storia` è una colonna della riga, non una tabella: arriva con `partecipanti(*)` nello stesso blocco. Ogni tabella nuova legata a un'edizione si aggiunge a quella stessa funzione nello stesso momento in cui nasce. Non si carica a parte quando cambia l'edizione.
 
-Le policy RLS non si allargano solo per permettere la cascata. La cascata scatta quando la delete del genitore è già consentita. Sulla tabella figlia serve comunque la policy di delete: senza, Postgres rifiuta la cascata quando a cancellare è il ruolo dell'app. `voti` ha `voti_cancellazione` per questo. I file nello storage non seguono la foreign key, e Supabase impedisce di cancellarli con un trigger SQL. La foto di un utente sta nel bucket `avatars`. La foto di un partecipante sta nel bucket `partecipanti`, colonna `immagine_path`. Quando si cancella la riga, o la si sostituisce, il file va rimosso tramite lo storage. Vale anche se la riga del partecipante cade in cascata dall'edizione.
+Le policy RLS non si allargano solo per permettere la cascata. La cascata scatta quando la delete del genitore è già consentita. Sulla tabella figlia serve comunque la policy di delete: senza, Postgres rifiuta la cascata quando a cancellare è il ruolo dell'app. `voti` ha `voti_cancellazione` per questo, `commenti` ha `commenti_cancellazione`. I file nello storage non seguono la foreign key, e Supabase impedisce di cancellarli con un trigger SQL. La foto di un utente sta nel bucket `avatars`. La foto di un partecipante sta nel bucket `partecipanti`, colonna `immagine_path`. Quando si cancella la riga, o la si sostituisce, il file va rimosso tramite lo storage. Vale anche se la riga del partecipante cade in cascata dall'edizione.

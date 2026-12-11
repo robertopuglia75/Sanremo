@@ -10,7 +10,7 @@ typedef AperturaAscolto =
       void Function() onCaduta,
     );
 
-/// Avvisa quando i voti o i partecipanti di un'edizione cambiano.
+/// Avvisa quando i voti, i commenti o i partecipanti di un'edizione cambiano.
 class AscoltoEdizione {
   AscoltoEdizione._(this._apriCanale, this._chiudiCanale);
 
@@ -39,6 +39,17 @@ class AscoltoEdizione {
               event: PostgresChangeEvent.all,
               schema: 'public',
               table: 'voti',
+              filter: PostgresChangeFilter(
+                type: PostgresChangeFilterType.eq,
+                column: 'anno',
+                value: anno,
+              ),
+              callback: (_) => onCambio(),
+            )
+            .onPostgresChanges(
+              event: PostgresChangeEvent.all,
+              schema: 'public',
+              table: 'commenti',
               filter: PostgresChangeFilter(
                 type: PostgresChangeFilterType.eq,
                 column: 'anno',
