@@ -187,12 +187,21 @@ class EdizioniRepository {
   }
 
   /// Un solo voto per utente e partecipante: se c'è già, lo sostituisce.
-  Future<Voto> salvaVoto({
+  /// Lo 0 non è un punteggio: cancella il voto, se c'era.
+  Future<Voto?> salvaVoto({
     required int partecipanteId,
     required int anno,
     required String utenteId,
     required double valore,
   }) async {
+    if (mezziVoto(valore) <= 0) {
+      await _client
+          .from('voti')
+          .delete()
+          .eq('partecipante_id', partecipanteId)
+          .eq('utente_id', utenteId);
+      return null;
+    }
     final row = await _client
         .from('voti')
         .upsert({

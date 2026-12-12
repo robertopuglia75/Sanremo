@@ -1226,8 +1226,9 @@ void main() {
     expect(leggiVoto('11'), isNull);
     expect(formatoVoto(7), '7');
     expect(formatoVoto(7.5), '7,5');
-    expect(votoSuccessivo(null, 1), 0);
+    expect(votoSuccessivo(null, 1), 0.5);
     expect(votoSuccessivo(0, 1), 0.5);
+    expect(votoSuccessivo(0.5, -1), 0);
     expect(votoSuccessivo(10, 1), 10);
     expect(votoSuccessivo(0, -1), 0);
     expect(
@@ -1382,6 +1383,8 @@ void main() {
       'Roberto',
     );
     expect(partecipante.media, 7.5);
+    expect(partecipante.senzaVoto('abc').votoDi('abc'), isNull);
+    expect(partecipante.senzaVoto('abc').voti, isEmpty);
     expect(
       partecipante
           .conVoto(
@@ -1763,17 +1766,21 @@ void main() {
     expect(find.text('—'), findsOneWidget);
     await tester.tap(find.byTooltip('Aumenta'));
     await tester.pumpAndSettle();
-    expect(find.text('0'), findsWidgets);
-    expect(find.text('Media 0 · 1 voto'), findsOneWidget);
+    expect(find.text('0,5'), findsWidgets);
+    expect(find.text('Media 0,5 · 1 voto'), findsOneWidget);
 
     await tester.tap(find.byTooltip('Aumenta'));
     await tester.pumpAndSettle();
-    expect(find.text('0,5'), findsWidgets);
+    expect(find.text('Media 1 · 1 voto'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Diminuisci'));
+    await tester.pumpAndSettle();
     expect(find.text('Media 0,5 · 1 voto'), findsOneWidget);
 
     await tester.tap(find.byTooltip('Diminuisci'));
     await tester.pumpAndSettle();
-    expect(find.text('Media 0 · 1 voto'), findsOneWidget);
+    expect(find.text('—'), findsOneWidget);
+    expect(find.textContaining('Media'), findsNothing);
   });
 
   testWidgets('il videoclip torna indietro sulla scheda', (tester) async {

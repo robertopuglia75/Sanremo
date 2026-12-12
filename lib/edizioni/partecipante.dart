@@ -74,6 +74,26 @@ class Partecipante {
     );
   }
 
+  Partecipante senzaVoto(String utenteId) {
+    return Partecipante(
+      id: id,
+      anno: anno,
+      nome: nome,
+      cognome: cognome,
+      titolo: titolo,
+      testo: testo,
+      storia: storia,
+      url: url,
+      ordine: ordine,
+      immaginePath: immaginePath,
+      voti: [
+        for (final esistente in voti)
+          if (esistente.utenteId != utenteId) esistente,
+      ],
+      commenti: commenti,
+    );
+  }
+
   Partecipante conVoto(Voto voto) {
     return Partecipante(
       id: id,

@@ -68,6 +68,22 @@ class EdizioneController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void togliVoto(int partecipanteId, String utenteId) {
+    final attuali = dati;
+    if (attuali == null) return;
+    dati = EdizioneDati(
+      edizione: attuali.edizione,
+      partecipanti: [
+        for (final partecipante in attuali.partecipanti)
+          if (partecipante.id == partecipanteId)
+            partecipante.senzaVoto(utenteId)
+          else
+            partecipante,
+      ],
+    );
+    notifyListeners();
+  }
+
   void impostaVoto(Voto voto) {
     final attuali = dati;
     if (attuali == null) return;

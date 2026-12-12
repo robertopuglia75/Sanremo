@@ -14,7 +14,7 @@ import 'video_pagina.dart';
 import 'voto.dart';
 
 typedef SalvaVoto =
-    Future<Voto> Function({
+    Future<Voto?> Function({
       required int partecipanteId,
       required int anno,
       required String utenteId,
@@ -74,7 +74,9 @@ class _PartecipantePaginaState extends State<PartecipantePagina> {
     if (controller == null || partecipante == null || controller.soloLettura) {
       return;
     }
-    if (partecipante.votoDi(widget.utenteId) == valore) {
+    final cancella = mezziVoto(valore) <= 0;
+    final giaDato = partecipante.votoDi(widget.utenteId);
+    if ((cancella && giaDato == null) || (!cancella && giaDato == valore)) {
       setState(() {
         _bozza = null;
         _trascina = false;
@@ -84,7 +86,7 @@ class _PartecipantePaginaState extends State<PartecipantePagina> {
     setState(() {
       _occupato = true;
       _trascina = false;
-      _bozza = valore;
+      _bozza = cancella ? null : valore;
     });
     try {
       final salva = widget.salva ?? EdizioniRepository().salvaVoto;
@@ -95,13 +97,23 @@ class _PartecipantePaginaState extends State<PartecipantePagina> {
         valore: valore,
       );
       if (!mounted) return;
-      controller.impostaVoto(voto);
+      if (voto == null || mezziVoto(voto.valore) <= 0) {
+        controller.togliVoto(partecipante.id, widget.utenteId);
+      } else {
+        controller.impostaVoto(voto);
+      }
       setState(() => _bozza = null);
     } catch (_) {
       if (!mounted) return;
       setState(() => _bozza = null);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Non riesco a salvare il voto.')),
+        SnackBar(
+          content: Text(
+            cancella
+                ? 'Non riesco a togliere il voto.'
+                : 'Non riesco a salvare il voto.',
+          ),
+        ),
       );
     } finally {
       if (mounted) setState(() => _occupato = false);
@@ -923,8 +935,8 @@ class _DialogoVotoState extends State<_DialogoVoto> {
         autofocus: true,
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
         decoration: const InputDecoration(
-          labelText: 'Da 0 a 10',
-          hintText: 'Per esempio 7,5',
+          labelText: 'Da 0,5 a 10',
+          hintText: '0 toglie il voto',
         ),
         onChanged: (_) => setState(() {}),
         onSubmitted: pronto ? (testo) => Navigator.pop(context, testo) : null,

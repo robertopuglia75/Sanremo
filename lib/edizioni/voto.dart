@@ -114,12 +114,15 @@ double? leggiVoto(String testo) {
   return (valore * 2).roundToDouble() / 2;
 }
 
-/// Il voto successivo, a passi di mezzo. Fuori scala resta dov'è.
+/// Il voto successivo, a passi di mezzo. Il primo è 0,5: lo 0 cancella il voto.
 double? votoSuccessivo(double? attuale, int direzione) {
   if (direzione == 0) return attuale;
-  if (attuale == null) return direzione > 0 ? 0 : null;
+  if (attuale == null || mezziVoto(attuale) <= 0) {
+    return direzione > 0 ? 0.5 : 0;
+  }
   final prossimo = attuale + direzione * 0.5;
-  if (prossimo < 0 || prossimo > 10) return attuale;
+  if (prossimo > 10) return attuale;
+  if (mezziVoto(prossimo) <= 0) return 0;
   return prossimo;
 }
 
